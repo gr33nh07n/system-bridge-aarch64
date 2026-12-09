@@ -4,7 +4,7 @@
 
 A bridge for your systems.
 
-Debian 13 ARM64 packages for System Bridge, built from stable upstream releases and tested on Raspberry Pi4
+Debian 13 ARM64 packages for System Bridge, built from stable upstream releases and tested on Raspberry Pi 4.
 
 > [!NOTE]
 > Contributions welcome!
