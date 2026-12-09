@@ -24,7 +24,12 @@ shellcheck = "0.11.0"
 [tasks."build:all"]
 description = "Build everything (web client, backend)"
 depends = ["build:client:web"]
-run = "go build -v -ldflags=\"-X 'github.com/timmo001/system-bridge/version.Version=$(git describe --tags --abbrev=0)-dev+$(git rev-parse --short HEAD)'\" -o system-bridge-linux ."
+run = '''
+if [ -z "${VERSION:-}" ]; then
+  VERSION=$(.github/scripts/bash/get-version.sh branch "" "$(git rev-parse --short HEAD)")
+fi
+go build -v -ldflags="-X 'github.com/timmo001/system-bridge/version.Version=$VERSION'" -o system-bridge-linux .
+'''
 run_windows = [
   "powershell -ExecutionPolicy Bypass -File ./.scripts/windows/generate-rc.ps1",
   "windres system-bridge.rc -O coff -o system-bridge.syso",
@@ -143,7 +148,37 @@ run = "VERSION=\"5.0.0-dev+$(git rev-parse --short HEAD)\" ./.scripts/linux/crea
 [tasks."package:deb"]
 description = "Create Debian package"
 depends = ["clean:dist"]
-run = "VERSION=\"5.0.0-dev+$(git rev-parse --short HEAD)\" ./.scripts/linux/create-deb.sh"
+run = '''
+if [ -z "${VERSION:-}" ]; then
+  VERSION=$(.github/scripts/bash/get-version.sh branch "" "$(git rev-parse --short HEAD)")
+fi
+VERSION="$VERSION" ./.scripts/linux/create-deb.sh
+'''
+
+[tasks."package:arm64"]
+description = "Build the Debian ARM64 release package and checksum"
+run = '''
+set -eu
+if [ "$(dpkg --print-architecture)" != arm64 ]; then
+  echo "This task needs an ARM64 Debian build environment." >&2
+  exit 1
+fi
+DEB_VERSION=$(cat .github/arm64-version)
+if ! printf '%s\n' "$DEB_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$'; then
+  echo "Invalid ARM64 release version: $DEB_VERSION" >&2
+  exit 1
+fi
+export VERSION="${DEB_VERSION%-*}" DEB_VERSION
+export CGO_ENABLED=1 GOARM64=v8.0 STATIC_EXPORT=true
+mise run build:all
+test "$(./system-bridge-linux version)" = "$VERSION"
+./.scripts/linux/create-deb.sh
+package="system-bridge_${DEB_VERSION}_arm64.deb"
+cd dist
+test "$(dpkg-deb -f "$package" Architecture)" = arm64
+test "$(dpkg-deb -f "$package" Version)" = "$DEB_VERSION"
+sha256sum "$package" > SHA256SUMS
+'''
 
 [tasks."package:rpm"]
 description = "Create RPM package"

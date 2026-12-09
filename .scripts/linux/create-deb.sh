@@ -43,7 +43,7 @@ else
 fi
 
 # Determine version
-VERSION=${VERSION:-5.0.0}
+VERSION=${DEB_VERSION:-${VERSION:-5.0.0}}
 
 # Determine Debian architecture
 if command -v dpkg >/dev/null 2>&1; then
@@ -64,6 +64,7 @@ mkdir -p deb-structure/DEBIAN
 
 # Install binary
 install -Dm755 system-bridge-linux deb-structure/usr/bin/system-bridge
+install -Dm644 LICENSE deb-structure/usr/share/doc/system-bridge/copyright
 
 # Install shell completions generated from the binary
 sb_completions_tmp="$(mktemp -d)"

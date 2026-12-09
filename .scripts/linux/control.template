@@ -5,6 +5,7 @@ Priority: optional
 Architecture: $ARCH
 Maintainer: Aidan Timson <aidan@timmo.dev>
 Homepage: https://github.com/timmo001/system-bridge
+Depends: libc6, libx11-6, libxtst6, libxkbcommon0, libxkbcommon-x11-0
 Recommends: pciutils, pipewire-bin, pulseaudio-utils, zenity
 Suggests: alsa-utils, bluez, ddcutil, lm-sensors, nvidia-smi
 Description: System Bridge

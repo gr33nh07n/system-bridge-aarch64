@@ -1,0 +1,94 @@
+---
+name: Build Debian ARM64 package
+
+on:
+  push:
+    branches:
+      - arm64
+      - arm64-test/5.32.1
+    tags:
+      - arm64-*
+  pull_request:
+    branches:
+      - arm64
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    container: debian:13-slim
+    timeout-minutes: 30
+    env:
+      MISE_AUTO_INSTALL: "false"
+    steps:
+      - name: Install Debian build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            binutils build-essential ca-certificates curl git \
+            libx11-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libxtst-dev pkg-config unzip xz-utils
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up the build tools
+        uses: ./.github/actions/setup-runtime
+        with:
+          install_args: go bun node
+
+      - name: Build and check the Debian package
+        run: mise run package:arm64
+
+      - name: Upload the Debian package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: system-bridge-debian-13-arm64
+          path: |
+            dist/system-bridge_*_arm64.deb
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  draft-release:
+    if: github.repository == 'gr33nh07n/system-bridge-aarch64' && startsWith(github.ref, 'refs/tags/arm64-')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the checked ARM64 package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: system-bridge-debian-13-arm64
+
+      - name: Create or refresh the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#arm64-}"
+          package="system-bridge_${version}_arm64.deb"
+          test "$(dpkg-deb -f "$package" Version)" = "$version"
+          sha256sum -c SHA256SUMS
+          if is_draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft'); then
+            if [ "$is_draft" = true ]; then
+              gh release upload "$RELEASE_TAG" "$package" SHA256SUMS --clobber
+            else
+              echo "Release $RELEASE_TAG is already public."
+            fi
+          else
+            gh release create "$RELEASE_TAG" "$package" SHA256SUMS --verify-tag --draft \
+              --title "System Bridge $version for Debian ARM64" \
+              --notes "Built for Debian 13 ARM64. Upstream System Bridge version ${version%-*}."
+          fi
