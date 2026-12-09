@@ -38,7 +38,17 @@ else
     exit "$status"
   fi
   git switch -c "$update_branch"
-  git merge --no-commit --no-ff "$upstream_commit"
+  if ! git merge --no-commit --no-ff "$upstream_commit"; then
+    git rev-parse --verify -q MERGE_HEAD >/dev/null
+  fi
+  # This branch owns its CI. The upstream dev mirror carries upstream workflow edits.
+  git restore --source=HEAD --staged --worktree -- .github/workflows
+  if [ -n "$(git ls-files --unmerged)" ]; then
+    echo "Upstream $upstream_version conflicts with the ARM64 fork. Resolve these paths before building:"
+    git diff --name-only --diff-filter=U
+    exit 1
+  fi
+  git diff --cached --exit-code HEAD -- .github/workflows
   printf '%s\n' "$package_version" > "$version_file"
   git add "$version_file"
   git commit -m "Build ARM64 packages from upstream $upstream_version"
@@ -47,4 +57,4 @@ fi
 
 gh pr create --repo "$GITHUB_REPOSITORY" --base arm64 --head "$update_branch" \
   --title "Update ARM64 to System Bridge $upstream_version" \
-  --body "Merge upstream System Bridge $upstream_version and build Debian ARM64 package $package_version. Review the upstream changes and verify the package before publishing a release."
+  --body "Merge upstream System Bridge $upstream_version and build Debian ARM64 package $package_version. The fork keeps its existing workflows. Review the upstream changes and verify the package before publishing a release."
