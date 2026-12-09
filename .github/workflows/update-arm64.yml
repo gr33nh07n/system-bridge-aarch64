@@ -1,0 +1,43 @@
+---
+name: Check for upstream ARM64 updates
+
+on:
+  push:
+    branches: [arm64]
+    paths:
+      - .github/workflows/update-arm64.yml
+      - .github/scripts/bash/update-arm64.sh
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm64-upstream-update
+
+jobs:
+  update:
+    if: github.repository == 'gr33nh07n/system-bridge-aarch64' && github.ref == 'refs/heads/arm64'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout the ARM64 branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: arm64
+          fetch-depth: 0
+
+      - name: Use the GitHub Actions commit identity
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Open an update pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/bash/update-arm64.sh
