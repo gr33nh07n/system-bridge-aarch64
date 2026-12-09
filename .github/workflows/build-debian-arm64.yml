@@ -41,6 +41,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Mark workspace safe for Git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Set up the build tools
         uses: ./.github/actions/setup-runtime
         with:
