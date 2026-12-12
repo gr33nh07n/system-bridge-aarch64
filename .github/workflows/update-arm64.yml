@@ -6,9 +6,10 @@ on:
     branches: [arm64]
     paths:
       - .github/workflows/update-arm64.yml
-      - .github/scripts/bash/update-arm64.sh
+      - .github/workflows/build-debian-arm64.yml
+      - .github/scripts/bash/*-arm64.sh
   schedule:
-    - cron: "23 5 * * *"
+    - cron: "23 5,11,17,23 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -16,28 +17,77 @@ permissions:
 
 concurrency:
   group: arm64-upstream-update
+  cancel-in-progress: false
 
 jobs:
-  update:
+  prepare:
+    if: github.repository == 'gr33nh07n/system-bridge-aarch64' && github.ref == 'refs/heads/arm64'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      candidate: ${{ steps.compare.outputs.candidate }}
+      version: ${{ steps.compare.outputs.version }}
+      upstream: ${{ steps.compare.outputs.upstream }}
+    steps:
+      - name: Check out the stable branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare the stable update
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/bash/update-arm64.sh
+
+      - name: Save the exact merge for building and publication
+        if: steps.compare.outputs.candidate != '' && steps.compare.outputs.candidate != github.sha
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: arm64-source
+          path: ${{ runner.temp }}/candidate.bundle
+          if-no-files-found: error
+          retention-days: 2
+
+  package:
+    needs: prepare
+    if: needs.prepare.outputs.candidate != ''
+    uses: ./.github/workflows/build-debian-arm64.yml
+    with:
+      candidate: ${{ needs.prepare.outputs.candidate }}
+
+  publish:
+    needs: [prepare, package]
     if: github.repository == 'gr33nh07n/system-bridge-aarch64' && github.ref == 'refs/heads/arm64'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
-      pull-requests: write
     steps:
-      - name: Checkout the ARM64 branch
+      - name: Check out the original release scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
-          ref: arm64
           fetch-depth: 0
 
-      - name: Use the GitHub Actions commit identity
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Download the source commit
+        if: needs.prepare.outputs.candidate != github.sha
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: arm64-source
+          path: ${{ runner.temp }}
 
-      - name: Open an update pull request
+      - name: Download the checked package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: system-bridge-debian-13-arm64
+          path: ${{ runner.temp }}/package
+
+      - name: Verify and publish the stable ARM64 release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/bash/update-arm64.sh
+          GH_REPO: ${{ github.repository }}
+          CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+          UPSTREAM: ${{ needs.prepare.outputs.upstream }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash .github/scripts/bash/publish-arm64.sh

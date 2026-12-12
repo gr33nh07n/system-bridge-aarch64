@@ -4,7 +4,19 @@
 
 A bridge for your systems.
 
-Debian 13 ARM64 packages for System Bridge, built from stable upstream releases and tested on Raspberry Pi 4.
+This fork builds Debian 13 ARM64 packages from stable
+[System Bridge releases](https://github.com/timmo001/system-bridge/releases).
+The original ARM64 package was tested on a Raspberry Pi 4.
+
+- `arm64` is the stable branch. GitHub Actions checks for updates at 05:23,
+  11:23, 17:23 and 23:23 UTC. GitHub can delay scheduled runs.
+- A read-only job builds the proposed merge on an ARM64 runner. It checks
+  connector compatibility and runs the version command from the packaged binary.
+- A separate job verifies the package, checksums and release references before
+  it publishes the [Debian package and SHA256SUMS](https://github.com/gr33nh07n/system-bridge-aarch64/releases).
+  Merge conflicts and failed checks stop automatic publication.
+- `upstream-dev` is a manually synchronised reference for upstream development.
+  It does not supply the stable packages.
 
 > [!NOTE]
 > Contributions welcome!

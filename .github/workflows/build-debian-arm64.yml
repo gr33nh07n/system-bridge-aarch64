@@ -5,18 +5,26 @@ on:
   push:
     branches:
       - arm64
-    tags:
-      - arm64-*
+    paths-ignore:
+      - .github/workflows/update-arm64.yml
+      - .github/workflows/build-debian-arm64.yml
+      - .github/scripts/bash/*-arm64.sh
+      - README.md
   pull_request:
     branches:
       - arm64
   workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      candidate:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: debian-arm64-${{ github.ref }}-${{ inputs.candidate }}
 
 jobs:
   build:
@@ -43,13 +51,44 @@ jobs:
       - name: Mark workspace safe for Git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      - name: Download the proposed merge
+        if: inputs.candidate != '' && inputs.candidate != github.sha
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: arm64-source
+          path: ${{ runner.temp }}
+
+      - name: Check out the proposed merge
+        if: inputs.candidate != ''
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -eu
+          if [ "$CANDIDATE" != "$GITHUB_SHA" ]; then
+            git fetch --no-tags "$RUNNER_TEMP/candidate.bundle" HEAD
+            test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE"
+            git checkout --detach "$CANDIDATE"
+          fi
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+
       - name: Set up the build tools
         uses: ./.github/actions/setup-runtime
         with:
           install_args: go bun node
 
+      - name: Check the connectors before release
+        if: inputs.candidate != ''
+        run: mise run drift:connectors
+
       - name: Build and check the Debian package
-        run: mise run package:arm64
+        run: |
+          set -eu
+          mise run package:arm64
+          version=$(cat .github/arm64-version)
+          cd dist
+          sha256sum -c SHA256SUMS
+          dpkg-deb -x "system-bridge_${version}_arm64.deb" unpacked
+          test "$(unpacked/usr/bin/system-bridge version)" = "${version%-*}"
 
       - name: Upload the Debian package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
@@ -59,38 +98,3 @@ jobs:
             dist/system-bridge_*_arm64.deb
             dist/SHA256SUMS
           if-no-files-found: error
-
-  draft-release:
-    if: github.repository == 'gr33nh07n/system-bridge-aarch64' && startsWith(github.ref, 'refs/tags/arm64-')
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - name: Download the checked ARM64 package
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
-        with:
-          name: system-bridge-debian-13-arm64
-
-      - name: Create or refresh the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          version="${RELEASE_TAG#arm64-}"
-          package="system-bridge_${version}_arm64.deb"
-          test "$(dpkg-deb -f "$package" Version)" = "$version"
-          sha256sum -c SHA256SUMS
-          if is_draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft'); then
-            if [ "$is_draft" = true ]; then
-              gh release upload "$RELEASE_TAG" "$package" SHA256SUMS --clobber
-            else
-              echo "Release $RELEASE_TAG is already public."
-            fi
-          else
-            gh release create "$RELEASE_TAG" "$package" SHA256SUMS --verify-tag --draft \
-              --title "System Bridge $version for Debian ARM64" \
-              --notes "Built for Debian 13 ARM64. Upstream System Bridge version ${version%-*}."
-          fi
