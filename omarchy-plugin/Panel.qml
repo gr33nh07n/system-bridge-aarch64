@@ -16,7 +16,9 @@ Panel {
   readonly property var barIdentity: hostWidget || root
   readonly property color contentForeground: bar ? bar.foreground : Commons.Color.foreground
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
-  readonly property color warningColor: "#e5c07b"
+  readonly property StatusColors status: StatusColors {}
+  readonly property PanelLook look: PanelLook { foreground: root.contentForeground }
+  readonly property color warningColor: status.warning
   readonly property color dangerColor: bar ? bar.urgent : Commons.Color.urgent
   readonly property var viewInfo: view === "" ? null : rowBuilder.moduleInfo(view)
   // The service action row whose question is showing, run on a second select.
@@ -29,6 +31,20 @@ Panel {
   // The filtered rows with a heading before each section. Collapsed sections
   // keep only their heading, and a filter shows every match.
   readonly property var displayRows: buildDisplayRows(filterController.filteredModel)
+  // The same rows grouped for the cards: each heading with the rows under it,
+  // and rows before the first heading in a group without one.
+  readonly property var displayGroups: {
+    var groups = []
+    for (var i = 0; i < displayRows.length; i++) {
+      var entry = displayRows[i]
+      if (entry.kind === "toggle") groups.push({ heading: entry, rows: [] })
+      else {
+        if (groups.length === 0) groups.push({ heading: null, rows: [] })
+        groups[groups.length - 1].rows.push(entry)
+      }
+    }
+    return groups
+  }
   readonly property bool connected: service !== null && service.connected
   readonly property string serverActionKey: connected ? "action:quit" : "action:start"
   // Header actions sit before the rows; they're flagged as navigation so the
@@ -178,7 +194,15 @@ Panel {
     var entry = filterController.selectedEntry()
     if (!entry) return null
     if (entry.navigation === true) return header
-    return rowRepeater.itemAt(root.displayRows.indexOf(entry))
+    for (var g = 0; g < root.displayGroups.length; g++) {
+      var group = root.displayGroups[g]
+      var card = groupRepeater.itemAt(g)
+      if (!card) continue
+      if (group.heading && group.heading.key === entry.key) return card
+      var index = group.rows.indexOf(entry)
+      if (index >= 0) return card.rowAt(index)
+    }
+    return null
   }
 
   function scrollCursorIntoView() {
@@ -241,6 +265,7 @@ Panel {
               : "Waiting for System Bridge"
             foreground: root.contentForeground
             fontFamily: root.contentFontFamily
+            look: root.look
             iconOpacity: root.connected ? 1 : 0.5
             backText: root.view === "" ? "" : "Back to overview"
             backHasCursor: root.cursorKey === "action:back"
@@ -251,7 +276,7 @@ Panel {
                 text: root.viewInfo ? root.viewInfo.icon : "\u{F0A1D}"
                 color: root.hostWidget ? root.hostWidget.displayColor : root.contentForeground
                 font.family: root.contentFontFamily
-                font.pixelSize: Style.font.display
+                font.pixelSize: Style.font.title
               }
             }
             trailingControl: Component {
@@ -260,24 +285,13 @@ Panel {
 
                 // The status sits with the buttons, not in the title row, so
                 // they all share one centre line.
-                BorderSurface {
+                PanelChip {
                   anchors.verticalCenter: parent.verticalCenter
-                  implicitWidth: statusText.implicitWidth + Style.space(10)
-                  implicitHeight: statusText.implicitHeight + Style.space(4)
-                  color: "transparent"
-                  borderSpec: Border.controlSpec("normal", root.contentForeground, Commons.Color.accent)
-                  radius: Style.cornerRadius
-
-                  Text {
-                    id: statusText
-                    textFormat: Text.PlainText
-                    anchors.centerIn: parent
-                    text: root.connected ? "ONLINE" : "OFFLINE"
-                    color: Qt.darker(root.contentForeground, 1.4)
-                    font.family: root.contentFontFamily
-                    font.pixelSize: Style.font.body
-                    font.bold: true
-                  }
+                  text: root.connected ? "Online" : "Offline"
+                  tone: root.connected ? root.status.ok : root.look.muted
+                  foreground: root.contentForeground
+                  fontFamily: root.contentFontFamily
+                  look: root.look
                 }
 
                 // Space between the status and the buttons.
@@ -287,6 +301,7 @@ Panel {
                 }
 
                 PanelActionButton {
+                  radius: height / 2
                   anchors.verticalCenter: parent.verticalCenter
                   enabled: root.connected
                   iconText: "󰖟"
@@ -301,6 +316,7 @@ Panel {
                 }
 
                 PanelActionButton {
+                  radius: height / 2
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: root.connected ? "󰩈" : ""
                   tooltipText: root.connected ? "Quit System Bridge" : "Start System Bridge"
@@ -314,38 +330,60 @@ Panel {
             }
           }
 
-          Column {
-            width: parent.width
-            spacing: Style.space(2)
+          // Each section on a card of its own: its heading, then its rows
+          Repeater {
+            id: groupRepeater
+            model: root.displayGroups
 
-            Repeater {
-              id: rowRepeater
-              model: root.displayRows
+            PanelCard {
+              id: groupCard
+              required property var modelData
+              look: root.look
 
-              Column {
+              function rowAt(index) { return rowRepeater.itemAt(index) }
+
+              SectionHeading {
+                visible: groupCard.modelData.heading !== null
+                title: groupCard.modelData.heading ? groupCard.modelData.heading.section : ""
+                foreground: root.contentForeground
+                fontFamily: root.contentFontFamily
+                look: root.look
+                collapsible: !root.filtering
+                expanded: groupCard.modelData.heading ? root.sectionExpanded(groupCard.modelData.heading.section) : true
+                toggleHasCursor: groupCard.modelData.heading !== null && root.cursorKey === groupCard.modelData.heading.key
+                onToggleHovered: function(globalPoint) { if (groupCard.modelData.heading) filterController.hoverKey(groupCard.modelData.heading.key, globalPoint) }
+                onToggleRequested: root.activateEntry(groupCard.modelData.heading)
+              }
+
+              Repeater {
+                id: rowRepeater
+                model: groupCard.modelData.rows
+
+              Item {
                 id: rowItem
                 required property int index
                 required property var modelData
-                readonly property bool isHeading: modelData.kind === "toggle"
-                width: contentColumn.width
-                spacing: Style.space(2)
+                // Set by the PanelCard, so the row sits in under its heading
+                property real indent: 0
+                width: parent ? parent.width : 0
+                implicitHeight: rowSurface.implicitHeight
 
-                SectionHeading {
-                  visible: rowItem.isHeading
-                  title: rowItem.modelData.section
-                  foreground: root.contentForeground
-                  fontFamily: root.contentFontFamily
-                  collapsible: rowItem.isHeading && !root.filtering
-                  expanded: root.sectionExpanded(rowItem.modelData.section)
-                  toggleHasCursor: rowItem.isHeading && root.cursorKey === rowItem.modelData.key
-                  onToggleHovered: filterController.cursorIndex = filterController.indexForKey(rowItem.modelData.key)
-                  onToggleRequested: root.activateEntry(rowItem.modelData)
+                // The line between rows, as a PanelRow draws it
+                Rectangle {
+                  visible: rowItem.index > 0 && !rowSurface.hasCursor
+                  x: rowItem.indent
+                  width: rowSurface.width
+                  height: 1
+                  color: root.look.line
                 }
 
+                // Sized as a PanelRow, so it lines up with the other panels' rows
                 CursorSurface {
-                  visible: !rowItem.isHeading
-                  width: parent.width
-                  implicitHeight: rowColumn.implicitHeight + Style.space(12)
+                  id: rowSurface
+                  radius: root.look.rowRadius
+                  x: rowItem.indent
+                  width: parent.width - rowItem.indent * 2
+                  implicitHeight: Math.max(root.look.controlHeight + Style.space(8), rowColumn.implicitHeight + Style.space(16))
                   hasCursor: filterController.cursorIndex === filterController.indexForKey(rowItem.modelData.key)
                   foreground: root.contentForeground
                   accent: root.contentForeground
@@ -379,7 +417,6 @@ Panel {
                         color: root.contentForeground
                         font.family: root.contentFontFamily
                         font.pixelSize: Style.font.body
-                        font.bold: true
                         elide: Text.ElideRight
                       }
 
@@ -387,7 +424,7 @@ Panel {
                         visible: text !== ""
                         width: parent.width
                         text: rowItem.modelData.secondaryText
-                        color: Qt.darker(root.contentForeground, 1.4)
+                        color: root.look.muted
                         font.family: root.contentFontFamily
                         font.pixelSize: Style.font.caption
                         elide: Text.ElideRight
@@ -416,7 +453,7 @@ Panel {
                       visible: rowItem.modelData.kind === "module" || rowItem.modelData.kind === "web" || rowItem.modelData.kind === "url"
                       anchors.verticalCenter: parent.verticalCenter
                       text: rowItem.modelData.kind === "module" ? "󰅂" : "󰏌"
-                      color: Qt.darker(root.contentForeground, 1.4)
+                      color: root.look.muted
                       font.family: root.contentFontFamily
                       font.pixelSize: Style.font.caption
                     }
@@ -431,19 +468,18 @@ Panel {
                   }
                 }
               }
+              }
             }
           }
 
-          Text {
+          EmptyState {
             visible: filterController.count === 0
-            width: parent.width
             text: filterController.filterText
               ? "No matches for “" + filterController.filterText + "”"
               : (root.connected ? "No data available" : "System Bridge is offline")
-            color: Qt.darker(root.contentForeground, 1.4)
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.body
             horizontalAlignment: Text.AlignHCenter
+            fontFamily: root.contentFontFamily
+            look: root.look
           }
         }
       }

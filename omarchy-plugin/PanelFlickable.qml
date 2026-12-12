@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Commons
 
 // A panel's scrolling body, smooth on the wheel and touchpad.
 Flickable {
@@ -17,11 +18,28 @@ Flickable {
       root.originY + root.contentHeight - root.height, value))
   }
 
+  // Moves the view by `delta`, as when content above it grew or shrank, so
+  // what's on screen stays put. A wheel scroll under way moves its target
+  // too, rather than undoing the shift as it carries on.
+  function shiftBy(delta) {
+    if (delta === 0) return
+    if (wheelAnimation.running) {
+      wheelAnimation.stop()
+      root.wheelTarget = root.clampContentY(root.wheelTarget + delta)
+      root.contentY = root.clampContentY(root.contentY + delta)
+      wheelAnimation.to = root.wheelTarget
+      wheelAnimation.start()
+    } else {
+      root.contentY = root.clampContentY(root.contentY + delta)
+    }
+  }
+
   NumberAnimation {
     id: wheelAnimation
     target: root
     property: "contentY"
-    duration: root.wheelDuration
+    // Through Style.duration, so turning animations off stops it too
+    duration: Style.duration(root.wheelDuration)
     easing.type: Easing.OutCubic
   }
 

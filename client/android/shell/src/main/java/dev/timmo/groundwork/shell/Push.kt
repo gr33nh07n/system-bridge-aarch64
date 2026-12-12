@@ -47,7 +47,13 @@ object Push {
       main.post {
         if (key == null) return@post done("default")
 
-        prefs(activity).edit().putString(service, params.toString()).apply()
+        // Subscribing again keeps the endpoint until the new one arrives, so
+        // `state` stays subscribed meanwhile and `unsubscribe` can still reach
+        // the service
+        val endpoint = saved(activity, service)?.optString("endpoint")?.ifEmpty { null }
+        val record = JSONObject(params.toString()).apply { endpoint?.let { put("endpoint", it) } }
+
+        prefs(activity).edit().putString(service, record.toString()).apply()
         waiting[service] = done
         UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { found ->
           // No distributor app on the phone: use the one embedded in the app
@@ -108,6 +114,9 @@ object Push {
       finish(service, if (ok) "subscribed" else "default")
     }
   }
+
+  /** The headers a service's subscription was made with, such as its sign-in, or null when it has none. */
+  fun headers(context: Context, service: String): JSONObject? = saved(context, service)?.optJSONObject("headers")
 
   internal fun onFailed(service: String) = finish(service, "default")
 
@@ -183,7 +192,7 @@ open class ShellPushService : PushService() {
 
     val payload = runCatching { JSONObject(message.content.decodeToString()) }.getOrNull() ?: return
 
-    Notifications(this, ShellConfig.load(this)).showPush(payload)
+    Notifications(this, ShellConfig.load(this)).showPush(payload, instance)
   }
 
   override fun onRegistrationFailed(reason: FailedReason, instance: String) = Push.onFailed(instance)

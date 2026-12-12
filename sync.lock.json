@@ -2,28 +2,28 @@
   "copies": {
     "omarchy-plugin/FilterablePanel.qml": {
       "item": "filterable-panel",
-      "sha": "90bbc3ac86833b38f25cefb4c843137b95c5ec9a",
-      "hash": "c96e8fbb4deac69087d448e0c489113681a56d0e17dd9c49785711d2a4b8f1c1"
+      "sha": "0727fdc23d4e989cea6cf8b87d10b315cd659925",
+      "hash": "e95750d2223d1a57e05db79dc3810f7cd6136c3acfb09bfcd74ce539fe64d038"
     },
     "omarchy-plugin/PanelFlickable.qml": {
       "item": "panel-flickable",
-      "sha": "0969862b88540de9f8f7cc8e1e33b4c5172d8b4b",
-      "hash": "81d38ae8379da73a851fe863d9f4fc09ba21f33ba4ebaf7586a032a1012e9ee4"
+      "sha": "10c53598908fa5f984020e581cb94df275139032",
+      "hash": "b073e6a296d7fa0ba50413ae5c67f07c030947179656e55d4ce99ed61142e5cd"
     },
     "omarchy-plugin/PanelHeader.qml": {
       "item": "panel-header",
-      "sha": "06e32ffc8b94f097a550e3ea450b505fe1603b31",
-      "hash": "ac62ff9ca8844277b0120399abf0c0c25de43d69fb56d54c2bb26f8a1f55afd1"
+      "sha": "0727fdc23d4e989cea6cf8b87d10b315cd659925",
+      "hash": "38d1c5969e7acc5cf546ad7162d04c6e5354597b9d82cada2a4e134b55d49b8c"
     },
     "omarchy-plugin/SectionHeading.qml": {
       "item": "section-heading",
-      "sha": "06e32ffc8b94f097a550e3ea450b505fe1603b31",
-      "hash": "8a83dfe4a3af2ee082bad15cc639975f5c3b4d623e42a074bafbc08aa3d1aa81"
+      "sha": "37a2d6a4f9be0e6a9148dc078d04a069cf2d344b",
+      "hash": "71b4d2a9212e67d056725fe52b60a6cd9e0dfdf8e78d4da039e8645c667ef9f3"
     },
     "client/android/shell/build.gradle.kts": {
       "item": "android-shell",
-      "sha": "130f00b7fe4cbbcc1f15af5ef9602c70bc413efb",
-      "hash": "afd8526b31df8f839fa79bd67c8e191937e2a6aadd8efaa2246ca4d353d6dc58"
+      "sha": "5aefefab47d3b4637dac68a6febc4e387d6379fe",
+      "hash": "f79c72a8ce606d31ba4d7dca21561e4748640e486dbde0519a12e74bfc2732bf"
     },
     "client/android/shell/consumer-rules.pro": {
       "item": "android-shell",
@@ -52,13 +52,13 @@
     },
     "client/android/shell/src/main/java/dev/timmo/groundwork/shell/Notifications.kt": {
       "item": "android-shell",
-      "sha": "7206ac8440b4dd468e615671d0c898e2550d2711",
-      "hash": "4a0456d41a8fb68309fa8d97aad73638eb67fab12b6e45e0a7515c0348d86cac"
+      "sha": "881d9b9b3a2410aadb104c04f23b28a3bc802c1f",
+      "hash": "a55b6f27a0e1ede1e407d7227b78e90161a42563074bd03b5aecc2eaa22b081e"
     },
     "client/android/shell/src/main/java/dev/timmo/groundwork/shell/Push.kt": {
       "item": "android-shell",
-      "sha": "4dc3e278d686a7619ed217a07bc877b662e1414a",
-      "hash": "ea2c4dd77a46cbc3639f5a0c017c2337cbf25ee0638ba9978c8c523bcb422fa9"
+      "sha": "2b2cd892d684c6046940d741f75baea7a18e0281",
+      "hash": "4af0b4c6910972485c1a7928ed813b86924ca22f010c7dac80ef3b3284a3999a"
     },
     "client/android/shell/src/main/java/dev/timmo/groundwork/shell/ScanActivity.kt": {
       "item": "android-shell",
@@ -129,6 +129,36 @@
       "item": "lit-effect",
       "sha": "dd855809377cfeda97077b0637456e4890d0b889",
       "hash": "6f2f3fa47ca98c8b2fa07325e7245eb7570e33327eb91b4975082b49adbe5925"
+    },
+    "omarchy-plugin/StatusColors.qml": {
+      "item": "status-colors",
+      "sha": "0727fdc23d4e989cea6cf8b87d10b315cd659925",
+      "hash": "168699cb6917fd87463037ebeeaca880bbccce9f549fee4d73fb016f28d6f2d5"
+    },
+    "omarchy-plugin/PanelCard.qml": {
+      "item": "panel-card",
+      "sha": "37a2d6a4f9be0e6a9148dc078d04a069cf2d344b",
+      "hash": "539e5b2074fd0046256f12939c7ba2d1576ca3ba43b111cab7552dad9fbc6c4b"
+    },
+    "omarchy-plugin/EmptyState.qml": {
+      "item": "empty-state",
+      "sha": "37a2d6a4f9be0e6a9148dc078d04a069cf2d344b",
+      "hash": "872808ceea3b201eff22a4fd43cd3b0ed3667d57f9032febaa9cfd77f07bd35d"
+    },
+    "omarchy-plugin/PanelLook.qml": {
+      "item": "panel-look",
+      "sha": "0727fdc23d4e989cea6cf8b87d10b315cd659925",
+      "hash": "e55f3e34c4dad9a025f86e031655f4e858a4e78385452c1647c8d1633765baf1"
+    },
+    "omarchy-plugin/PanelButton.qml": {
+      "item": "panel-button",
+      "sha": "0727fdc23d4e989cea6cf8b87d10b315cd659925",
+      "hash": "b25b43c0d9cefd90a060a13371b188ee3ac91b4e4d92f72db68b57e559b734e3"
+    },
+    "omarchy-plugin/PanelChip.qml": {
+      "item": "panel-chip",
+      "sha": "0727fdc23d4e989cea6cf8b87d10b315cd659925",
+      "hash": "1e3b12a1c9c2172f6e75c5c8d719620387a9b675ba6a9d7279f969f55e8c4997"
     }
   }
 }

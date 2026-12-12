@@ -51,7 +51,7 @@ let
 
     dontFixup = true;
 
-    outputHash = "sha256-BF5AsEf/B0iMgkC1E7l3BQoP16R3g3WZelb+lphHEe4=";
+    outputHash = "sha256-V5kEzLkOh4iapYBpUeKO6z1Uys+ktTd0frKjhGBiqmk=";
     outputHashAlgo = "sha256";
     outputHashMode = "recursive";
   };
@@ -95,7 +95,7 @@ buildGoModule {
   # Vendoring drops robotgo's C headers, which sit in directories without Go
   # files, so build from the module cache instead
   proxyVendor = true;
-  vendorHash = "sha256-FUQvC8jI5kK0XuXGw1VfgePiZl6yR1NHEGrsXHAd1OI=";
+  vendorHash = "sha256-TfM5jHv75O1SeqP3sJZoU2DQEKr570Ne8/UwyNKMQ5U=";
 
   subPackages = [ "." ];
 
