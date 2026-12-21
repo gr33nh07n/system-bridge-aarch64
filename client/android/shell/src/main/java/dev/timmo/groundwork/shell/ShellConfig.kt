@@ -13,6 +13,9 @@ data class ShellLabels(
   val ongoing: String = "Ongoing",
   val downloadFinished: String = "Download finished",
   val fileSaved: String = "Saved to Downloads",
+  val reply: String = "Reply",
+  val replyHint: String = "Write a reply",
+  val answerFailed: String = "Couldn't send",
 )
 
 data class ShellConfig(
@@ -22,6 +25,7 @@ data class ShellConfig(
   val shares: Boolean = true,
   val notifications: Boolean = true,
   val push: Boolean = true,
+  val answerInPlace: Boolean = false,
   val deepLinks: Boolean = true,
   val externalLinks: Boolean = true,
   val externalSchemes: List<String> = listOf("mailto", "tel"),
@@ -30,6 +34,7 @@ data class ShellConfig(
   val media: Boolean = true,
   val files: Boolean = true,
   val androidTheme: Boolean = true,
+  val systemBars: Boolean = true,
   val devTools: Boolean = true,
   val labels: ShellLabels = ShellLabels(),
 ) {
@@ -58,6 +63,7 @@ data class ShellConfig(
         shares = flag("shares", defaults.shares),
         notifications = flag("notifications", defaults.notifications),
         push = flag("push", defaults.push),
+        answerInPlace = flag("answerInPlace", defaults.answerInPlace),
         deepLinks = flag("deepLinks", defaults.deepLinks),
         externalLinks = flag("externalLinks", defaults.externalLinks),
         externalSchemes = strings("externalSchemes", defaults.externalSchemes),
@@ -66,6 +72,7 @@ data class ShellConfig(
         media = flag("media", defaults.media),
         files = flag("files", defaults.files),
         androidTheme = flag("androidTheme", defaults.androidTheme),
+        systemBars = flag("systemBars", defaults.systemBars),
         devTools = flag("devTools", defaults.devTools),
         labels =
           ShellLabels(
@@ -74,6 +81,9 @@ data class ShellConfig(
             downloadFinished =
               labels.optString("downloadFinished", defaults.labels.downloadFinished),
             fileSaved = labels.optString("fileSaved", defaults.labels.fileSaved),
+            reply = labels.optString("reply", defaults.labels.reply),
+            replyHint = labels.optString("replyHint", defaults.labels.replyHint),
+            answerFailed = labels.optString("answerFailed", defaults.labels.answerFailed),
           ),
       )
     }

@@ -14,7 +14,7 @@ tools:
     reviewed: 2026.12.2
     review: Bring the Python connector in line with Core's pyproject.toml at the new tag (requires-python, the aiohttp pin and the Ruff and pylint rules connector/python/pyproject.toml copies), and check homeassistant/components/system_bridge for calls into the connector that changed or that it no longer supports. Then check the TODO(Core) comments in client/home-assistant/frontend/src (pages.ts and sections.ts) against the entities the release adds. Uncomment a page or add to a section once its entities exist, and gate the new translation keys at this release in release.ts's RELEASE_GATES. Raise MINIMUM_RELEASE there when the dashboard starts to need a newer release. Also check registry.ts's ITEM_RULES against changed unique ID keys and translation keys in sensor.py, and its use of the config/entity_registry/list command.
   - repo: home-assistant/frontend
-    reviewed: "20261125.6"
+    reviewed: "20261125.7"
     prereleases: true
     review: Check the dashboard, view and section strategies in client/home-assistant/frontend against changes to the strategy API in src/panels/lovelace/strategies (get-strategy.ts and types.ts, registryDependencies, getConfigElement, getCreateSuggestions and window.customStrategies), the heading, tile, history-graph and entity badge config built in src/cards.ts and src/sections.ts, the tile features they use (bar-gauge, media-player-playback and media-player-volume-slider), and the ha-form selectors in src/editor.ts. Note new built-in strategies, such as the device section strategy, that could replace a generated section.
   - repo: omacom/omarchy
@@ -36,10 +36,10 @@ tools:
     reviewed: "5.88"
     review: Check the Bluetooth module's D-Bus use in data/module/bluetooth (bluetooth_linux.go reads org.bluez Adapter1 and Device1 through ObjectManager.GetManagedObjects; watch_linux.go follows PropertiesChanged, InterfacesAdded and InterfacesRemoved; actions_linux.go calls Device1.Connect and Disconnect, Adapter1.RemoveDevice and sets Adapter1.Powered) against changed interfaces, methods, properties and errors.
   - repo: rpm-software-management/dnf5
-    reviewed: 5.4.9.0
+    reviewed: 5.4.10.0
     review: Check the Fedora package checks. data/module/system/updates_linux.go runs dnf --quiet check-update with LC_ALL=C, takes exit code 100 as updates waiting, counts its three-field lines and stops at the Obsoleting section. data/module/system/system_linux.go runs dnf --disablerepo=* needs-restarting --reboothint and reads exit code 1 with "Reboot is required". Check both against changed commands, flags, output and exit codes.
   - repo: flatpak/xdg-desktop-portal
-    reviewed: 1.22.1
+    reviewed: 1.22.2
     review: Check the screenshot prefab's built-in in utils/handlers/command/prefab/screenshot_linux.go, which calls org.freedesktop.portal.Screenshot.Screenshot with interactive false, waits for org.freedesktop.portal.Request.Response and reads its uri, against changed methods, options, response codes and results.
   - repo: swaywm/sway
     reviewed: "1.12"
@@ -91,6 +91,6 @@ sources:
     links:
       - https://contributors.home-assistant.io/blog/rss.xml
     look:
-      - Integration and entity API changes the system_bridge integration and the Python connector need to follow, such as the coordinator's UpdateFailed, the device registry (DeviceInfo, child devices), config flows and config entry functions
-      - Repair issue and diagnostics changes for homeassistant/components/system_bridge (issue.py, the unsupported_version issue in __init__.py and diagnostics.py's TO_REDACT). Its issues aren't persistent, so ISSUE_KEYS_TO_REDACT only matters if one becomes persistent or carries the host
-      - New entity platforms, features or dashboard strategy changes the Home Assistant client in client/home-assistant could use, such as window.customStrategies, getStubConfig, getConfigElement and the Marketplace's ZIP and hacs.json handling
+      - Integration and entity API changes the system_bridge integration and the Python connector need to follow, such as the coordinator's UpdateFailed and UpdateFailedUnreachable (coordinator.py logs its own unavailable message at info and sets last_update_success itself), the device registry (DeviceInfo is a dataclass, as_dict, child devices), config flows (step_id), config entry functions and the platform enums that replace ATTR_* and SERVICE_* constants (the integration already uses the enums, and ATTR_TITLE_DEFAULT from notify is not deprecated)
+      - Repair issue and diagnostics changes for homeassistant/components/system_bridge (issue.py, the unsupported_version issue in __init__.py and diagnostics.py's TO_REDACT). The unsupported_version issue is not persistent but carries the host in its translation_placeholders and has a config_entry_id, so Core's diagnostics exports it with the entry, and diagnostics.py needs ISSUE_KEYS_TO_REDACT (checked against Core's tip on 2026-12-18)
+      - New entity platforms, features or dashboard strategy changes the Home Assistant client in client/home-assistant could use, such as window.customStrategies (the dashboard and section strategies are registered in src/index.ts, and the section strategy has getStubConfig and getConfigElement), and the Marketplace's ZIP and hacs.json handling (the dashboard is one JavaScript file with hacs.json's homeassistant at 2026.10.0, so a ZIP is not needed)

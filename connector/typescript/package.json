@@ -45,6 +45,7 @@
     "lint": "oxlint .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "bun test",
+    "test:tear": "tear test test/websocket.tear.ts --runs 200",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "effect-tsgo patch --force=false",
@@ -54,14 +55,15 @@
     "effect": "^4.1.2"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.76.2",
-    "@oxlint/plugins": "1.97.0",
+    "@anomaly/tear": "0.4.0",
+    "@effect/tsgo": "0.78.3",
+    "@oxlint/plugins": "1.98.0",
     "@timmo001/oxlint-rules": "0.7.1",
     "@types/bun": "1.4.5",
     "effect": "4.2.1",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
-    "prettier": "3.10.2",
-    "typescript": "7.0.2"
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2"
   }
 }

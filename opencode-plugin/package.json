@@ -12,16 +12,16 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@opencode/plugin": "2.5.1",
-    "@opencode/schema": "2.5.1",
+    "@opencode/plugin": "2.6.4",
+    "@opencode/schema": "2.6.4",
     "effect": "4.1.0"
   },
   "devDependencies": {
-    "@oxlint/plugins": "1.97.0",
+    "@oxlint/plugins": "1.98.0",
     "@timmo001/oxlint-rules": "0.7.1",
     "@types/bun": "1.4.5",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
-    "typescript": "7.0.2"
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "typescript": "7.1.2"
   }
 }

@@ -4,15 +4,15 @@ min_version = "2025.1.0"
 bun = "1.4.5"
 go = "1.27.3"
 golangci-lint = "2.16.0"
-node = "26.15.0"
+node = "26.15.1"
 # renovate: datasource=custom.home-assistant-python-minor depName=python
 python = "3.14"
-uv = "0.13.14"
+uv = "0.14.0"
 # The linters the hk pre-push hook runs, matching the shared lint workflows.
-hk = "2.16.0"
-pkl = "0.33.1"
+hk = "2.17.0"
+pkl = "0.33.2"
 "pipx:yamllint" = "1.38.0"
-"npm:markdownlint-cli2" = "0.24.2"
+"npm:markdownlint-cli2" = "0.25.0"
 actionlint = "1.7.12"
 shellcheck = "0.12.0"
 
@@ -508,6 +508,12 @@ description = "Run the TypeScript connector tests"
 depends = ["generate:schemas"]
 dir = "connector/typescript"
 run = "bun run test"
+
+[tasks."test:connector:typescript:tear"]
+description = "Run the TypeScript connector's tear model tests"
+depends = ["generate:schemas"]
+dir = "connector/typescript"
+run = "bun run test:tear"
 
 [tasks."typecheck:opencode-plugin"]
 description = "Type check the OpenCode plugin"

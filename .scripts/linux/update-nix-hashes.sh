@@ -14,19 +14,59 @@ nix_portable="github:DavHau/nix-portable@v012"
 
 targets=(.#default.goModules .#default.webClientModules)
 
-nix_build() {
+nix_cmd() {
   if command -v nix >/dev/null; then
-    nix build "${targets[@]}" --no-link -L
+    nix "$@"
     return
   fi
   mise exec "$nix_portable" -- nix-portable nix \
-    --extra-experimental-features "nix-command flakes" \
-    build "${targets[@]}" --no-link -L
+    --extra-experimental-features "nix-command flakes" "$@"
+}
+
+# Each dependency change leaves a full copy of the modules in the store, over
+# a gigabyte for the web client. nix-portable's store is only used for this
+# script and never collected, so remove the copies the current hashes replaced.
+# A system Nix store is left to its own garbage collection.
+prune_superseded() {
+  if command -v nix >/dev/null; then
+    return
+  fi
+
+  local current stale
+  current=$(nix_cmd eval --raw .#default.goModules.outPath)$'\n'$(nix_cmd eval --raw .#default.webClientModules.outPath)
+  stale=$(nix_cmd path-info --all |
+    grep -E -- '-system-bridge-(.+-)?(web-client-modules|go-modules)(-[^/.]*)?$' |
+    grep -vxF -- "$current" || true)
+
+  if [ -z "$stale" ]; then
+    return
+  fi
+
+  echo "Removing $(wc -l <<<"$stale") superseded dependency builds from the nix-portable store"
+  # shellcheck disable=SC2086 # one store path per word
+  nix_cmd store delete $stale >/dev/null 2>&1 ||
+    echo "Couldn't remove every superseded dependency build" >&2
+}
+
+# The dependency builds' names stay the same across commits, so their store
+# path only changes with their hash. Nix takes one already in the store as
+# built even when the lock files now fetch something else, so rebuild those to
+# check their hash.
+build_targets() {
+  local target
+  for target in "${targets[@]}"; do
+    if nix_cmd path-info "$target" >/dev/null 2>&1; then
+      nix_cmd build "$target" --no-link --rebuild -L || return
+    else
+      nix_cmd build "$target" --no-link -L || return
+    fi
+  done
 }
 
 for _ in 1 2 3; do
-  if output=$(nix_build 2>&1); then
+  if output=$(build_targets 2>&1); then
     echo "The Nix dependency hashes are current"
+    prune_superseded
     exit 0
   fi
 

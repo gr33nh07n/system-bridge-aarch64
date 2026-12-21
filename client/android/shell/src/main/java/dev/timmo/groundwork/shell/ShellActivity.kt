@@ -32,6 +32,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.webkit.WebSettingsCompat
@@ -91,7 +92,14 @@ open class ShellActivity : ComponentActivity() {
 
   private val chooseFiles =
     registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-      pendingFiles?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+      val clip = result.data?.clipData
+      val files =
+        if (result.resultCode == RESULT_OK && clip != null && clip.itemCount > 0) {
+          Array(clip.itemCount) { clip.getItemAt(it).uri }
+        } else {
+          WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        }
+      pendingFiles?.onReceiveValue(files)
       pendingFiles = null
     }
 
@@ -126,14 +134,16 @@ open class ShellActivity : ComponentActivity() {
     webView = createWebView()
     // The page draws under the system bars and cutout and pads itself with
     // `env(safe-area-inset-*)`, which the WebView fills in; only the
-    // keyboard pads the frame, so the page resizes above it
+    // keyboard pads the frame, so the page resizes above it. The WebView
+    // gets the insets less that padding, so with the keyboard open the
+    // navigation bar under it no longer pads the page's bottom as well
     val frame = FrameLayout(this).apply { addView(webView) }
 
     setContentView(frame)
     ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
       val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
       view.updatePadding(bottom = keyboard.bottom)
-      insets
+      insets.inset(0, 0, 0, keyboard.bottom)
     }
 
     registerShellHandlers()
@@ -191,6 +201,10 @@ open class ShellActivity : ComponentActivity() {
       reply.ok(notifications.show(request.paramsObject))
     }
     bridge.handle("androidTheme") { _, reply -> reply.ok(currentTheme()) }
+    bridge.handle("systemBars") { request, reply ->
+      if (config.systemBars) setSystemBars(request.paramsObject.getString("scheme") == "light")
+      reply.ok(config.systemBars)
+    }
     bridge.handle("localNetwork") { _, reply -> withLocalNetwork { reply.ok(it) } }
     bridge.handle("discoverServices") { request, reply ->
       val params = request.paramsObject
@@ -352,6 +366,19 @@ open class ShellActivity : ComponentActivity() {
   private fun currentTheme(): JSONObject =
     if (config.androidTheme) AndroidTheme.read(this) else AndroidTheme.none
 
+  /**
+   * Gives the status and navigation bars dark icons over a light page and
+   * light ones over a dark page, as the view reports the page's scheme.
+   * Until it does, they follow the phone's dark mode. Override it to style
+   * the bars another way.
+   */
+  protected open fun setSystemBars(light: Boolean) {
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+      isAppearanceLightStatusBars = light
+      isAppearanceLightNavigationBars = light
+    }
+  }
+
   /** Sends the dynamic color again when it changed, such as with a new wallpaper. */
   private fun sendThemeIfChanged() {
     if (!config.androidTheme) return
@@ -443,9 +470,26 @@ open class ShellActivity : ComponentActivity() {
     getSystemService(DownloadManager::class.java).enqueue(request)
   }
 
+  /**
+   * Back closes the page's open sheet, dialog or menu first, as it would in
+   * a browser, since the gesture never reaches the page's close watchers:
+   * the page takes `gw-close-request` by canceling it. Only when nothing
+   * took it does Back step through the page's history, then leave the app.
+   */
   private val backCallback =
     object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
+        val page = webView.url?.let(Uri::parse)
+
+        if (page == null || !isAllowed(page)) return goBack()
+
+        webView.evaluateJavascript(closeRequest) { closed -> if (closed != "true") goBack() }
+      }
+
+      // True when an overlay canceled it
+      private val closeRequest = "!dispatchEvent(new Event('gw-close-request', { cancelable: true }))"
+
+      private fun goBack() {
         if (webView.canGoBack()) {
           webView.goBack()
           return
@@ -508,7 +552,7 @@ open class ShellActivity : ComponentActivity() {
       pendingFiles = callback
 
       return try {
-        chooseFiles.launch(params.createIntent())
+        chooseFiles.launch(fileChooserIntent(params))
         true
       } catch (_: ActivityNotFoundException) {
         pendingFiles = null
@@ -517,12 +561,50 @@ open class ShellActivity : ComponentActivity() {
     }
   }
 
+  /**
+   * The picker for a file input: the WebView's own intent, with the types
+   * it may pick set from the input's `accept`. The WebView sets the first
+   * type alone as the intent's, so accepting any image then PDFs opens the
+   * photo picker, which shows only pictures, and it drops extensions it doesn't
+   * know, such as `.md`. Here a single type stays the intent's, several go
+   * in `EXTRA_MIME_TYPES` with the intent open to any type, and any
+   * extension lets every file through, since the app providing a file
+   * decides its type and the page checks what it gets. Override it to
+   * choose differently.
+   */
+  protected open fun fileChooserIntent(params: WebChromeClient.FileChooserParams): Intent {
+    val intent = params.createIntent()
+
+    if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+      intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+    }
+
+    // A folder or a new file to save takes no types
+    if (intent.action != Intent.ACTION_GET_CONTENT && intent.action != Intent.ACTION_OPEN_DOCUMENT) return intent
+
+    val accepted =
+      params.acceptTypes.orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+
+    intent.removeExtra(Intent.EXTRA_MIME_TYPES)
+
+    when {
+      accepted.isEmpty() || accepted.any { it.startsWith(".") || '/' !in it } -> intent.type = "*/*"
+      accepted.size == 1 -> intent.type = accepted.single()
+      else -> {
+        intent.type = "*/*"
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, accepted.toTypedArray())
+      }
+    }
+
+    return intent
+  }
+
   companion object {
     /** The bundled build's origin, served from `assets/web/` by the asset loader. */
     const val APP_ORIGIN = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}"
 
     /** The shell's version, reported to the view by `info`. */
-    const val VERSION = "0.4.0"
+    const val VERSION = "0.7.0"
 
     /** Android 17's local network permission, by name so older SDKs compile. */
     const val ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

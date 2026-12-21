@@ -26,10 +26,12 @@
 
 let
   # Bun's dependencies for the web client, fetched with network access, so
-  # their hash changes whenever bun.lock does
+  # their hash changes whenever bun.lock does. The name leaves out the version,
+  # which carries the commit, so an unchanged bun.lock keeps its store path
+  # rather than fetching a new copy on every commit
   webClientModules = stdenvNoCC.mkDerivation {
-    pname = "system-bridge-web-client-modules";
-    inherit version src;
+    name = "system-bridge-web-client-modules";
+    inherit src;
 
     nativeBuildInputs = [ bun ];
 
@@ -51,7 +53,7 @@ let
 
     dontFixup = true;
 
-    outputHash = "sha256-V5kEzLkOh4iapYBpUeKO6z1Uys+ktTd0frKjhGBiqmk=";
+    outputHash = "sha256-PqRQ00Q+3MnPy8D3SN92pkw1BeU9hB5C6+oVvtDoP+M=";
     outputHashAlgo = "sha256";
     outputHashMode = "recursive";
   };
@@ -95,7 +97,9 @@ buildGoModule {
   # Vendoring drops robotgo's C headers, which sit in directories without Go
   # files, so build from the module cache instead
   proxyVendor = true;
-  vendorHash = "sha256-TfM5jHv75O1SeqP3sJZoU2DQEKr570Ne8/UwyNKMQ5U=";
+  vendorHash = "sha256-dzVn0sOhSkxYX30jCvemUTshzDPrCHiGRmHm659/ybY=";
+  # As with the web client's modules, keep the commit out of the name
+  overrideModAttrs = _: _: { name = "system-bridge-go-modules"; };
 
   subPackages = [ "." ];
 
