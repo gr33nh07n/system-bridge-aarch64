@@ -43,6 +43,7 @@ import {
   systemDashboard,
 } from "~/dashboards/system";
 import { actionResult, moduleState } from "~/lib/atoms";
+import { jsonWrapKey } from "~/lib/env";
 import { exportHistory, historyModules, metricHistory } from "~/lib/history";
 import { moduleInfo } from "~/lib/navigation";
 import { mediaPlayer } from "~/lib/preferences";
@@ -52,6 +53,7 @@ import {
   type LocationOf,
   navigate,
   scrollToSection,
+  section,
 } from "~/lib/router";
 import { selectValue } from "~/lib/select";
 
@@ -291,7 +293,7 @@ export class PageModule extends SbPage {
         line-numbers
         wrap
         find-shortcut
-        storage-key="system-bridge-json-wrap"
+        storage-key=${jsonWrapKey}
         label="${moduleInfo[module].label} data as JSON"
         .content=${JSON.stringify(data[module] ?? null, null, 2)}
       ></gw-code>`;
@@ -315,18 +317,19 @@ export class PageModule extends SbPage {
     `;
   }
 
-  /** The section the URL's hash last scrolled to, on this path. */
+  /** The section the address last scrolled to, on this module's page. */
   #scrolledTo: string | undefined;
 
   /**
-   * Scrolls to the section the hash names, once it's there. The sections are
-   * in this shadow root, where the browser's own jump to a hash can't reach.
+   * Scrolls to the section the address names, once it's there. The sections
+   * are in this shadow root, where the browser's own jump to a hash can't
+   * reach.
    */
   protected override updated(): void {
     super.updated();
 
-    const id = window.location.hash.slice(1);
-    const key = `${window.location.pathname}#${id}`;
+    const id = section();
+    const key = `${this.location.params.module}#${id}`;
 
     if (id === "" || this.#scrolledTo === key) return;
 

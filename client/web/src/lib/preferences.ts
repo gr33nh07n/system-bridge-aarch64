@@ -1,8 +1,9 @@
-import { BrowserKeyValueStore } from "@effect/platform-browser";
 import { Schema } from "effect";
 import { Atom } from "effect/reactivity";
 
-const storage = Atom.runtime(BrowserKeyValueStore.layerLocalStorage);
+import { storage as storageLayer } from "./env";
+
+const storage = Atom.runtime(storageLayer);
 
 export const HistoryRange = Schema.Literals(["1h", "6h", "24h"]);
 

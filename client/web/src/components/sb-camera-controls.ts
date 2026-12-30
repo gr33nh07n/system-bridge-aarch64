@@ -12,6 +12,8 @@ import { shared } from "./shared-styles";
 import { AtomController } from "~/lit-effect/atom-controller";
 import { actionResult, cameraControl, registry } from "~/lib/atoms";
 import { formatNumber } from "~/lib/format";
+import { revertIfRefused } from "~/lib/revert-if-refused";
+import { off } from "~/lib/off";
 
 /** One set of a camera's controls: sliders, switches and menus, by the kind of
  * value. */
@@ -99,10 +101,16 @@ export class SbCameraControls extends LitElement {
     }
   };
 
-  #renderInput(control: CameraControl, labelId: string, disabled: boolean) {
+  #renderInput(
+    control: CameraControl,
+    labelId: string,
+    disabled: boolean,
+    result: ReturnType<typeof actionResult>,
+  ) {
     switch (control.type) {
       case "boolean":
         return html`<gw-switch
+          ${off()}
           label=${control.name}
           label-hidden
           data-control=${control.id}
@@ -117,11 +125,12 @@ export class SbCameraControls extends LitElement {
         }));
 
         return html`<gw-select
+          ${off()}
           label=${control.name}
           label-hidden
           data-control=${control.id}
           .options=${options}
-          .value=${String(control.value)}
+          .value=${revertIfRefused(String(control.value), result)}
           ?disabled=${disabled}
           @change=${this.#onMenu}
         ></gw-select>`;
@@ -130,6 +139,7 @@ export class SbCameraControls extends LitElement {
       case "integer":
         return html`<div class="level">
           <gw-range
+            ${off()}
             id="${labelId}-input"
             label=${control.name}
             label-hidden
@@ -148,7 +158,12 @@ export class SbCameraControls extends LitElement {
     }
   }
 
-  #renderControl(camera: Camera, control: CameraControl, waiting: boolean) {
+  #renderControl(
+    camera: Camera,
+    control: CameraControl,
+    waiting: boolean,
+    result: ReturnType<typeof actionResult>,
+  ) {
     const labelId = `${camera.id}-${control.id}`;
 
     // Another control sets it, such as focus while autofocus is on
@@ -166,6 +181,7 @@ export class SbCameraControls extends LitElement {
         control,
         labelId,
         waiting || control.read_only || control.inactive,
+        result,
       )}
     </gw-setting-row>`;
   }
@@ -180,7 +196,7 @@ export class SbCameraControls extends LitElement {
 
     const controls = camera.controls
       .filter((control) => control.group === this.group)
-      .map((control) => this.#renderControl(camera, control, waiting));
+      .map((control) => this.#renderControl(camera, control, waiting, result));
 
     return html`
       ${controls}

@@ -1,7 +1,7 @@
 min_version = "2025.1.0"
 
 [tools]
-bun = "1.4.5"
+bun = "1.5.0"
 go = "1.27.3"
 golangci-lint = "2.16.0"
 node = "26.15.1"
@@ -9,7 +9,7 @@ node = "26.15.1"
 python = "3.14"
 uv = "0.14.0"
 # The linters the hk pre-push hook runs, matching the shared lint workflows.
-hk = "2.17.0"
+hk = "2.19.0"
 pkl = "0.33.2"
 "pipx:yamllint" = "1.38.0"
 "npm:markdownlint-cli2" = "0.25.0"
@@ -49,7 +49,7 @@ run = "bun install --frozen-lockfile"
 [tasks."generate:schemas"]
 description = "Generate Effect schemas from Go types"
 depends = ["install:js"]
-sources = ["types/**/*.go", "tools/generate-schemas/**/*.go"]
+sources = ["types/**/*.go", "tools/generate-schemas/**/*.go", "bun.lock"]
 outputs = ["connector/typescript/src/generated/modules.ts"]
 run = [
   "go run ./tools/generate-schemas",
@@ -58,10 +58,22 @@ run = [
 
 [tasks."generate:schemas:check"]
 description = "Fail when the generated TypeScript schemas are out of date"
-depends = ["generate:schemas"]
-# The TypeScript module data schemas are generated, so they're in sync once
-# regenerating them changes nothing
-run = "git diff --exit-code --stat -- connector/typescript/src/generated/modules.ts"
+depends = ["install:js"]
+# Always regenerates, into a temporary directory, and compares that with the
+# version in Git's index. generate:schemas can skip or rewrite the working file,
+# either of which could hide an out of date one, and other tasks may be reading it.
+run = '''
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM
+go run ./tools/generate-schemas -output "$tmp/generated.ts"
+(cd connector/typescript && bunx prettier --stdin-filepath src/generated/modules.ts) <"$tmp/generated.ts" >"$tmp/expected.ts"
+git show :connector/typescript/src/generated/modules.ts >"$tmp/index.ts"
+if ! diff -u --label "modules.ts in Git's index" --label "modules.ts regenerated" "$tmp/index.ts" "$tmp/expected.ts"; then
+  echo "connector/typescript/src/generated/modules.ts is out of date. Run mise run --force generate:schemas, then stage it."
+  exit 1
+fi
+'''
 
 [tasks."drift:connectors"]
 description = "Compare the Python and TypeScript connectors with the backend before a release"
@@ -332,13 +344,32 @@ run = "echo 'Process management is only supported on Windows'"
 run_windows = "powershell -ExecutionPolicy Bypass -File ./.scripts/windows/stop-processes.ps1"
 
 [tasks.test]
-description = "Run Go tests"
-depends = ["build:client:web"]
+description = "Run Go tests and the web client tests"
+depends = ["build:client:web", "test:client:web"]
 run = "go test ./..."
+
+[tasks."demo:build"]
+description = "Build the read-only web client demo into docs/public/embeds/demo"
+depends = ["generate:schemas"]
+dir = "client/web"
+run = "bun run demo:build"
+
+[tasks."demo:test"]
+description = "Click through the built demo in headless Chrome"
+depends = ["demo:build"]
+dir = "client/web"
+run = "bun run demo:test"
+
+[tasks."test:client:web"]
+description = "Run the web client tests, which check both builds"
+depends = ["build:client:web", "demo:build"]
+dir = "client/web"
+run = "bun run test"
 
 [tasks.check]
 description = "Run all linters and tests"
 depends = [
+  "generate:schemas:check",
   "lint:all",
   "test",
   "test:connector:python",
@@ -581,15 +612,18 @@ dir = "docs"
 run = ["rm -rf .blume/.cache/vite", "bun run dev"]
 
 [tasks."docs:build"]
-description = "Build the docs site, failing on content errors"
+description = "Build the docs site without its changelog, failing on content errors"
 depends = ["install:js"]
 dir = "docs"
+# The changelog needs GitHub, see docs/blume.config.ts
+env = { DOCS_CHANGELOG = "false" }
 run = "bun run build"
 
 [tasks."docs:validate"]
-description = "Check every link and anchor in the docs"
+description = "Check every link and anchor in the docs, without the changelog"
 depends = ["install:js"]
 dir = "docs"
+env = { DOCS_CHANGELOG = "false" }
 run = "bun run validate"
 
 [tasks."docs:lint"]
@@ -603,15 +637,17 @@ run = [
 
 [tasks."docs:plan"]
 description = "Build the docs site, then show what deploying its prod stage would change"
-depends = ["docs:build"]
+depends = ["install:js"]
 dir = "docs"
-run = "bun run plan"
+# Not docs:build, which leaves the changelog out
+run = ["bun run build", "bun run plan"]
 
 [tasks."docs:deploy"]
 description = "Build the docs site, then deploy its prod stage with Alchemy"
-depends = ["docs:build"]
+depends = ["install:js"]
 dir = "docs"
-run = "bun run deploy"
+# Not docs:build, which leaves the changelog out
+run = ["bun run build", "bun run deploy"]
 
 [tasks."docs:deploy:github"]
 description = "Mint CI's Cloudflare token into the repository's secrets"

@@ -21,7 +21,7 @@ require (
 	github.com/distatus/battery v0.11.0
 	github.com/go-ole/go-ole v1.3.0
 	github.com/go-vgo/robotgo v1.3.9
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
@@ -37,7 +37,7 @@ require (
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
-	github.com/urfave/cli/v3 v3.15.2
+	github.com/urfave/cli/v3 v3.17.1
 	github.com/vcaesar/screenshot v0.41.1
 	github.com/yusufpapurcu/wmi v1.2.4
 	golang.org/x/net v0.65.0

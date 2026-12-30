@@ -3,15 +3,22 @@ import { GwTable } from "@timmo001/groundwork-ui/gw-table.ts";
 import { render, type TemplateResult } from "lit";
 
 /**
- * What a column's cell shows, from a Lit template. `gw-table` takes a node,
- * and draws a row's cells again as it scrolls by, so each call renders anew.
+ * What a column's cell shows, from a Lit template. `gw-table` asks again with
+ * each update and passes what the row's cell returned last time as `shown`.
+ * Rendering into that same element keeps what's in it, such as a button with
+ * the focus. A row scrolled back into view has none, and starts anew.
  */
-export const cell = (content: TemplateResult | string): Node => {
-  const fragment = document.createDocumentFragment();
+export const cell = (
+  content: TemplateResult | string,
+  shown: Node | string | undefined,
+): HTMLElement => {
+  const element =
+    shown instanceof HTMLElement ? shown : document.createElement("span");
 
-  render(content, fragment);
+  element.className = "contents";
+  render(content, element);
 
-  return fragment;
+  return element;
 };
 
 /**
@@ -21,6 +28,12 @@ export const cell = (content: TemplateResult | string): Node => {
 const cellStyles = new CSSStyleSheet();
 
 cellStyles.replaceSync(`
+  /* Holds a cell's template without a box, so it's laid out as if it weren't
+     there */
+  .contents {
+    display: contents;
+  }
+
   .muted {
     color: var(--gw-color-text-secondary);
   }
@@ -45,6 +58,12 @@ cellStyles.replaceSync(`
 
   a {
     color: var(--gw-color-accent);
+  }
+
+  /* Keeps the button's hidden status text inside the table's scroller, so it
+     can't widen the page */
+  gw-action-button {
+    position: relative;
   }
 `);
 

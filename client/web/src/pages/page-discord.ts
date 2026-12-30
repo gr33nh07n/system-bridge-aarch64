@@ -32,6 +32,8 @@ import "@timmo001/groundwork-ui/define/gw-segmented.ts";
 import "@timmo001/groundwork-ui/define/gw-select.ts";
 import { rangeTarget, selectValue } from "~/lib/select";
 import { AtomController } from "~/lit-effect/atom-controller";
+import { revertIfRefused } from "~/lib/revert-if-refused";
+import { off } from "~/lib/off";
 import {
   actionResult,
   discordControl,
@@ -247,6 +249,7 @@ export class PageDiscord extends SbPage {
     },
   ) {
     return html`<gw-button
+      ${off()}
       variant=${options.pressed === true ? "danger" : "neutral"}
       appearance="outlined"
       toggle
@@ -271,6 +274,7 @@ export class PageDiscord extends SbPage {
     readonly user?: string;
   }) {
     return html`<gw-range
+      ${off()}
       id=${options.id}
       class="level"
       label=${options.label}
@@ -306,6 +310,7 @@ export class PageDiscord extends SbPage {
           call === null
             ? nothing
             : html`<gw-button
+                ${off()}
                 slot="actions"
                 variant="danger"
                 appearance="filled"
@@ -350,17 +355,18 @@ export class PageDiscord extends SbPage {
     `;
   }
 
-  #renderAudio(discord: DiscordData) {
+  #renderAudio(discord: DiscordData, result: ReturnType<typeof actionResult>) {
     return html`
       <gw-card level=${this.cardLevel} heading="Audio">
         <gw-setting-row heading="Input">
           <div class="row wrap">
             <gw-select
+              ${off()}
               style="width: 16rem"
               label="Input device"
               label-hidden
               .options=${deviceOptions(discord.input)}
-              .value=${discord.input?.device_id ?? ""}
+              .value=${revertIfRefused(discord.input?.device_id ?? "", result)}
               ?disabled=${(discord.input?.devices.length ?? 0) === 0}
               @change=${this.#onInputDevice}
             ></gw-select>
@@ -376,11 +382,12 @@ export class PageDiscord extends SbPage {
         <gw-setting-row heading="Output">
           <div class="row wrap">
             <gw-select
+              ${off()}
               style="width: 16rem"
               label="Output device"
               label-hidden
               .options=${deviceOptions(discord.output)}
-              .value=${discord.output?.device_id ?? ""}
+              .value=${revertIfRefused(discord.output?.device_id ?? "", result)}
               ?disabled=${(discord.output?.devices.length ?? 0) === 0}
               @change=${this.#onOutputDevice}
             ></gw-select>
@@ -404,6 +411,7 @@ export class PageDiscord extends SbPage {
     return html`
       <gw-card level=${this.cardLevel} heading="Voice settings">
         <gw-segmented
+          ${off()}
           label="Input mode"
           size="small"
           .options=${voiceModes}
@@ -413,6 +421,7 @@ export class PageDiscord extends SbPage {
         ${
           pushToTalk
             ? html`<gw-range
+                ${off()}
                 label="Release delay"
                 unit="ms"
                 readout
@@ -425,6 +434,7 @@ export class PageDiscord extends SbPage {
                 @change=${this.#onRange}
               ></gw-range>`
             : html`<gw-range
+                ${off()}
                 label="Sensitivity"
                 unit="dB"
                 readout
@@ -468,16 +478,17 @@ export class PageDiscord extends SbPage {
     label: string,
     hint: string,
     checked: boolean | null,
-    [on, off]: readonly [DiscordAction, DiscordAction],
+    [on, turnedOff]: readonly [DiscordAction, DiscordAction],
   ) {
     return html`<gw-setting-row heading=${label} description=${hint}>
       <gw-switch
+        ${off()}
         label=${label}
         label-hidden
         .checked=${live(checked === true)}
-        ?disabled=${checked === null || this.#busy(on) || this.#busy(off)}
+        ?disabled=${checked === null || this.#busy(on) || this.#busy(turnedOff)}
         data-on=${on}
-        data-off=${off}
+        data-off=${turnedOff}
         data-label=${label}
         @change=${this.#onSwitch}
       ></gw-switch>
@@ -535,6 +546,7 @@ export class PageDiscord extends SbPage {
         }
       </span>
       <gw-button
+        ${off()}
         variant=${muted ? "danger" : "neutral"}
         appearance="plain"
         labels="hide"
@@ -569,6 +581,7 @@ export class PageDiscord extends SbPage {
     const buttons = sounds.map(
       (sound) =>
         html`<gw-button
+          ${off()}
           variant="neutral"
           appearance="filled"
           size="small"
@@ -622,7 +635,7 @@ export class PageDiscord extends SbPage {
             : nothing
         }
         <div class="grid controls" style="--sb-grid-min: 22rem">
-          ${this.#renderVoice(discord)} ${this.#renderAudio(discord)}
+          ${this.#renderVoice(discord)} ${this.#renderAudio(discord, result)}
           ${this.#renderMode(discord)} ${this.#renderCall(discord)}
           ${this.#renderSounds(discord)}
         </div>

@@ -47,13 +47,14 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { defaultRegistry } from "~/lit-effect/atom-controller";
 
-import { needsExchange, ownKey, pairWithCode } from "./backend";
+import { pairWithCode } from "./backend";
 import {
   type ConnectionSettings,
   loadConnectionSettings,
   saveConnectionSettings,
   takePairCode,
 } from "./connection-settings";
+import { webSocket } from "./env";
 
 /**
  * The registry every component reads its atoms from: the one `AtomController`
@@ -161,6 +162,42 @@ const failureMessage = (
   return outcome?.success === false ? [outcome.message] : [];
 };
 
+/** An action run from a table row's menu, so its failure can be shown. */
+interface RowAction {
+  readonly name: string;
+  readonly result: Atom.Atom<AsyncResult.AsyncResult<unknown, BridgeError>>;
+}
+
+const rowActions = Atom.family((_page: "desktop" | "processes") =>
+  Atom.make<readonly RowAction[]>([]).pipe(Atom.keepAlive),
+);
+
+/** Why a page's row actions that failed last time failed, by the row's name. */
+export const rowFailures = Atom.family((page: "desktop" | "processes") =>
+  Atom.make((get) =>
+    get(rowActions(page)).flatMap(({ name, result }) =>
+      failureMessage(get(result)).map((message) => `${name}: ${message}`),
+    ),
+  ),
+);
+
+/**
+ * Runs a table row's action. The page's `rowFailures` is told of it first, so
+ * something is reading the action while it runs.
+ */
+export const runRowAction = <Arg>(
+  page: "desktop" | "processes",
+  name: string,
+  action: Atom.Writable<AsyncResult.AsyncResult<unknown, BridgeError>, Arg>,
+  arg: Arg,
+) => {
+  registry.update(rowActions(page), (ran) => [
+    ...ran.filter((each) => each.result !== action),
+    { name, result: action },
+  ]);
+  registry.set(action, arg);
+};
+
 /** The connection settings, saved to local storage when they change. */
 export const connectionSettings = Atom.writable(
   () => loadConnectionSettings(),
@@ -186,12 +223,12 @@ function settingsError(settings: ConnectionSettings): string | null {
 }
 
 const bridgeLayer = (settings: ConnectionSettings, token: string) =>
-  SystemBridgeWebSocket.layerGlobal({
+  SystemBridgeWebSocket.layer({
     host: settings.host,
     port: settings.port,
     secure: settings.ssl,
     token: Redacted.make(token),
-  });
+  }).pipe(Layer.provide(webSocket));
 
 /**
  * Opens the socket and checks the token with a settings request. Emits the
@@ -221,25 +258,17 @@ const connect = (settings: ConnectionSettings, token: string) =>
     }),
   );
 
-/**
- * This browser's own key for the token, trading the old shared token in for
- * one first. Failing to means the token isn't right.
- */
-const keyFor = (settings: ConnectionSettings, token: string) =>
-  ownKey(settings, token).pipe(
-    Effect.mapError((error) => new ConnectionError({ message: error.message })),
-  );
-
 /** The live connection, retried a few times before giving up. */
 export const connection = Atom.make((get): Stream.Stream<ConnectionState> => {
   const settings = get(connectionSettings);
 
-  // Gets this browser's own key and keeps it, which connects again with it
-  const keepKey = <E extends { readonly message: string }>(
-    key: Effect.Effect<string, E>,
-  ): Stream.Stream<ConnectionState> =>
-    Stream.fromEffect(
-      key.pipe(
+  // Opened with a one-time pairing code: trade it for this browser's own key
+  // and keep it, which connects again with it
+  const code = takePairCode();
+
+  if (code !== null && settings.host && settings.port) {
+    return Stream.fromEffect(
+      pairWithCode(settings, code).pipe(
         Effect.tap((token) =>
           Effect.sync(() =>
             get.set(connectionSettings, { ...settings, token }),
@@ -249,23 +278,12 @@ export const connection = Atom.make((get): Stream.Stream<ConnectionState> => {
         Effect.catch((error) => Effect.succeed(disconnected(error.message))),
       ),
     );
-
-  // Opened with a one-time pairing code: trade it for this browser's own key
-  const code = takePairCode();
-
-  if (code !== null && settings.host && settings.port) {
-    return keepKey(pairWithCode(settings, code));
   }
 
   const invalid = settingsError(settings);
 
   if (invalid !== null || !settings.token) {
     return Stream.make(disconnected(invalid ?? "A key is required."));
-  }
-
-  // Saved before keys: trade it for this browser's own key
-  if (needsExchange(settings.token)) {
-    return keepKey(keyFor(settings, settings.token));
   }
 
   return connect(settings, settings.token).pipe(
@@ -309,21 +327,18 @@ export function retryConnection(): void {
 
 /**
  * Checks the settings can reach System Bridge and the key works, then saves
- * them, which reconnects. An old shared token is traded for this browser's
- * own key first, and the key is saved instead.
+ * them, which reconnects.
  */
 export const testConnection = Atom.fn(
   (input: { settings: ConnectionSettings; token: string }, get) =>
     Effect.gen(function* () {
-      const key = yield* keyFor(input.settings, input.token);
-
       yield* Effect.gen(function* () {
         const bridge = yield* SystemBridgeWebSocket;
 
         yield* bridge.getSettings;
-      }).pipe(Effect.provide(bridgeLayer(input.settings, key)));
+      }).pipe(Effect.provide(bridgeLayer(input.settings, input.token)));
 
-      get.set(connectionSettings, { ...input.settings, token: key });
+      get.set(connectionSettings, input.settings);
     }),
 );
 
@@ -1075,6 +1090,7 @@ export const desktopFailures = Atom.family((ids: string) =>
     ),
     ...failureMessage(get(closeOmarchyMenu)),
     ...failureMessage(get(setHyprlandSubmap)),
+    ...get(rowFailures("desktop")),
     ...ids
       .split("\n")
       .filter((id) => id.length > 0)
