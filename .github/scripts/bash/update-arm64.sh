@@ -34,8 +34,8 @@ if [[ $target != "$current" ]]; then
   if ! git merge --no-commit --no-ff "$upstream"; then
     git rev-parse --verify -q MERGE_HEAD >/dev/null
   fi
-  # Upstream releases cannot change the fork's workflows or publication scripts.
-  protected=(.github/workflows .github/scripts/bash/{update,publish}-arm64.sh)
+  # Keep the fork's workflows, release scripts and tag handling together.
+  protected=(.github/workflows .github/scripts/bash/{update-arm64,publish-arm64,get-version}.sh)
   git restore --source=HEAD --staged --worktree -- "${protected[@]}"
   if [[ -n $(git ls-files --unmerged) ]]; then
     echo "Resolve the following merge conflicts before releasing $target:"

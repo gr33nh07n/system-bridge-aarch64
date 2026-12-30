@@ -13,7 +13,7 @@ if [[ $CANDIDATE != "$GITHUB_SHA" ]]; then
   test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE"
   test "$(git rev-parse "$CANDIDATE^1")" = "$GITHUB_SHA"
   test "$(git rev-parse "$CANDIDATE^2")" = "$UPSTREAM"
-  git diff --exit-code HEAD "$CANDIDATE" -- .github/workflows .github/scripts/bash/{update,publish}-arm64.sh
+  git diff --exit-code HEAD "$CANDIDATE" -- .github/workflows .github/scripts/bash/{update-arm64,publish-arm64,get-version}.sh
 else
   test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$CANDIDATE"
 fi
