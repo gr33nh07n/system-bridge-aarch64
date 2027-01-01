@@ -1,0 +1,672 @@
+diff --git a/data/module/battery/battery.go b/data/module/battery/battery.go
+index 61a2b31de29ad4c5c1808d59ae1f5fec92598405..8c05c682e6ce1fd0c1577751f0d73a272a9e0b9d 100644
+--- a/data/module/battery/battery.go
++++ b/data/module/battery/battery.go
+@@ -1,3 +1,6 @@
++//go:build !darwin || !cgo
++
++// Modified to use a separate IOKit implementation on macOS with cgo.
+ package battery
+ 
+ import (
+diff --git a/data/module/battery/battery_darwin.go b/data/module/battery/battery_darwin.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..efe4b8d60c3cae3fc650d2084914c2110d9e7387
+--- /dev/null
++++ b/data/module/battery/battery_darwin.go
+@@ -0,0 +1,127 @@
++//go:build darwin && cgo
++
++// Modified for macOS hardware telemetry.
++package battery
++
++/*
++#cgo LDFLAGS: -framework IOKit -framework CoreFoundation
++#include <CoreFoundation/CoreFoundation.h>
++#include <IOKit/ps/IOPowerSources.h>
++#include <IOKit/ps/IOPSKeys.h>
++
++typedef struct {
++    int present, ac, charging, charged, current, maximum, emptyMinutes, fullMinutes;
++} reading;
++
++static int flag(CFDictionaryRef d, CFStringRef key) {
++    CFTypeRef v = CFDictionaryGetValue(d, key);
++    if (!v || CFGetTypeID(v) != CFBooleanGetTypeID()) return -1;
++    return CFBooleanGetValue(v) ? 1 : 0;
++}
++
++static int number(CFDictionaryRef d, CFStringRef key) {
++    CFTypeRef v = CFDictionaryGetValue(d, key);
++    int n;
++    if (!v || CFGetTypeID(v) != CFNumberGetTypeID() ||
++        !CFNumberGetValue(v, kCFNumberIntType, &n) || n < 0) return -1;
++    return n;
++}
++
++static reading snapshot(void) {
++    reading r = {0};
++    CFTypeRef info = IOPSCopyPowerSourcesInfo();
++    if (!info) return r;
++    CFArrayRef list = IOPSCopyPowerSourcesList(info);
++    if (list) {
++        for (CFIndex i = 0; i < CFArrayGetCount(list); ++i) {
++            CFTypeRef source = CFArrayGetValueAtIndex(list, i);
++            if (!source) continue;
++            CFDictionaryRef d = IOPSGetPowerSourceDescription(info, source);
++            if (!d || flag(d, CFSTR(kIOPSIsPresentKey)) != 1) continue;
++            CFTypeRef type = CFDictionaryGetValue(d, CFSTR(kIOPSTypeKey));
++            if (!type || CFGetTypeID(type) != CFStringGetTypeID() ||
++                !CFEqual(type, CFSTR(kIOPSInternalBatteryType))) continue;
++            r.present = 1;
++            r.ac = -1;
++            CFTypeRef power = CFDictionaryGetValue(d, CFSTR(kIOPSPowerSourceStateKey));
++            if (power && CFGetTypeID(power) == CFStringGetTypeID()) {
++                if (CFEqual(power, CFSTR(kIOPSACPowerValue))) r.ac = 1;
++                if (CFEqual(power, CFSTR(kIOPSBatteryPowerValue))) r.ac = 0;
++            }
++            r.charging = flag(d, CFSTR(kIOPSIsChargingKey));
++            r.charged = flag(d, CFSTR(kIOPSIsChargedKey));
++            r.current = number(d, CFSTR(kIOPSCurrentCapacityKey));
++            r.maximum = number(d, CFSTR(kIOPSMaxCapacityKey));
++            r.emptyMinutes = number(d, CFSTR(kIOPSTimeToEmptyKey));
++            r.fullMinutes = number(d, CFSTR(kIOPSTimeToFullChargeKey));
++            break;
++        }
++        CFRelease(list);
++    }
++    CFRelease(info);
++    return r;
++}
++*/
++import "C"
++
++import (
++	"github.com/timmo001/system-bridge/data/module/macmetrics"
++	"github.com/timmo001/system-bridge/types"
++)
++
++type reading = C.reading
++
++// Gather reads the internal battery and its power source in a single snapshot.
++func Gather() types.BatteryData {
++	data := batteryData(C.snapshot())
++	if len(data.Batteries) > 0 {
++		data.Voltage, data.Power = macmetrics.Battery()
++		data.Batteries[0].Voltage, data.Batteries[0].Power = data.Voltage, data.Power
++	}
++	return data
++}
++
++func batteryData(r reading) types.BatteryData {
++	data := types.BatteryData{Batteries: []types.BatteryInfo{}}
++	if r.present != 1 {
++		return data
++	}
++	if r.ac >= 0 {
++		ac := r.ac == 1
++		data.ACConnected = &ac
++	}
++	if r.maximum > 0 && r.current >= 0 && r.current <= r.maximum {
++		percentage := float64(r.current) * 100 / float64(r.maximum)
++		data.Percentage = &percentage
++	}
++	state := types.BatteryStateUnknown
++	minutes := -1
++	switch {
++	case r.charging == 1 && (r.charged == 1 || r.ac == 0):
++	// Conflicting flags during a power transition.
++	case r.charging == 1:
++		state = types.BatteryStateCharging
++		minutes = int(r.fullMinutes)
++	case r.ac == 0 && data.Percentage != nil:
++		state = types.BatteryStateDischarging
++		if r.current == 0 {
++			state = types.BatteryStateEmpty
++		}
++		minutes = int(r.emptyMinutes)
++	case r.ac == 1 && r.charged == 1:
++		state = types.BatteryStateFull
++	case r.ac == 1 && r.charging == 0:
++		state = types.BatteryStateNotCharging
++	}
++	if state != types.BatteryStateUnknown {
++		charging := state == types.BatteryStateCharging
++		data.IsCharging = &charging
++	}
++	if minutes >= 0 {
++		seconds := float64(minutes) * 60
++		data.TimeRemaining = &seconds
++	}
++	data.State = &state
++	data.Batteries = append(data.Batteries, types.BatteryInfo{Name: "BAT0", Scope: types.BatteryScopeSystem, State: state, Percentage: data.Percentage, TimeRemaining: data.TimeRemaining})
++	return data
++}
+diff --git a/data/module/battery/battery_darwin_test.go b/data/module/battery/battery_darwin_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f96bff6ac79c4a20542be6a68f6bd204d8d8096
+--- /dev/null
++++ b/data/module/battery/battery_darwin_test.go
+@@ -0,0 +1,41 @@
++//go:build darwin && cgo
++
++package battery
++
++import (
++	"testing"
++
++	"github.com/timmo001/system-bridge/types"
++)
++
++func TestInternalBattery(t *testing.T) {
++	if d := batteryData(reading{}); len(d.Batteries) != 0 || d.ACConnected != nil || d.Percentage != nil || d.IsCharging != nil || d.State != nil {
++		t.Fatal("absent battery")
++	}
++	for _, tc := range []struct {
++		r                reading
++		state            types.BatteryState
++		percent, seconds float64
++	}{
++		{reading{1, 1, 0, 1, 100, 100, 0, 0}, types.BatteryStateFull, 100, -1},
++		{reading{1, 1, 0, 0, 80, 100, 0, 0}, types.BatteryStateNotCharging, 80, -1},
++		{reading{1, 1, 1, 0, 20, 50, 0, 35}, types.BatteryStateCharging, 40, 2100},
++		{reading{1, 0, 0, 0, 42, 100, 125, 0}, types.BatteryStateDischarging, 42, 7500},
++		{reading{1, 0, 0, 0, 1, 100, 0, 0}, types.BatteryStateDischarging, 1, 0},
++		{reading{1, 0, 0, 0, 0, 100, -1, 0}, types.BatteryStateEmpty, 0, -1},
++		{reading{1, -1, -1, -1, -1, 0, -1, -1}, types.BatteryStateUnknown, -1, -1},
++		{reading{1, 0, 1, 0, 42, 100, 125, 35}, types.BatteryStateUnknown, 42, -1},
++		{reading{1, 1, 1, 1, 101, 100, 0, 0}, types.BatteryStateUnknown, -1, -1},
++	} {
++		d := batteryData(tc.r)
++		matches := func(p *float64, want float64) bool {
++			return p == nil && want < 0 || p != nil && *p == want && want >= 0
++		}
++		if d.State == nil || *d.State != tc.state || len(d.Batteries) != 1 || d.Batteries[0].State != tc.state ||
++			!matches(d.Percentage, tc.percent) || !matches(d.TimeRemaining, tc.seconds) ||
++			(d.ACConnected == nil) != (tc.r.ac < 0) || (d.ACConnected != nil && *d.ACConnected != (tc.r.ac == 1)) ||
++			(d.IsCharging == nil) != (tc.state == types.BatteryStateUnknown) || (d.IsCharging != nil && *d.IsCharging != (tc.state == types.BatteryStateCharging)) {
++			t.Errorf("unexpected result for %+v", tc.r)
++		}
++	}
++}
+diff --git a/data/module/battery/battery_other.go b/data/module/battery/battery_other.go
+index ce8c6b32a7ed0a5a7b5e954ba94a598c6e5b2292..4a35785a11048c861a8010bc2a4eb5de6f1ad55e 100644
+--- a/data/module/battery/battery_other.go
++++ b/data/module/battery/battery_other.go
+@@ -1,4 +1,6 @@
+-//go:build !linux
++//go:build !linux && (!darwin || !cgo)
++
++// Modified to exclude macOS builds that use IOKit.
+ 
+ package battery
+ 
+diff --git a/data/module/cpu/cpu_darwin.go b/data/module/cpu/cpu_darwin.go
+index 4f025db8bbf44fd4af60e4704bc8c2ae1e756c05..588d84496660d2e06f7f8f706a73f6916b3ea30c 100644
+--- a/data/module/cpu/cpu_darwin.go
++++ b/data/module/cpu/cpu_darwin.go
+@@ -1,13 +1,16 @@
+ //go:build darwin
+ 
++// Modified for macOS hardware telemetry.
+ package cpu
+ 
+ import (
++	"os"
+ 	"regexp"
+ 	"strconv"
+ 	"strings"
+ 	"time"
+ 
++	"github.com/timmo001/system-bridge/data/module/macmetrics"
+ 	"github.com/timmo001/system-bridge/types"
+ 	"github.com/timmo001/system-bridge/utils"
+ )
+@@ -60,6 +63,9 @@ func ReadCPUStats() *types.CPUStats {
+ // powermetricsOutput runs powermetrics once for the CPU power and SMC
+ // samplers. It needs elevated privileges, so a failure is remembered.
+ func powermetricsOutput() (string, bool) {
++	if os.Getenv("SYSTEM_BRIDGE_POWER_SAMPLE") != "" {
++		return "", false
++	}
+ 	return powermetricsCache.Get(func() (string, bool) {
+ 		out, ok := utils.RunHidden("powermetrics", "-n", "1", "-i", "100", "--samplers", "cpu_power,smc")
+ 		if !ok || strings.TrimSpace(out) == "" {
+@@ -71,6 +77,9 @@ func powermetricsOutput() (string, bool) {
+ 
+ // ComputeCPUPower reads the CPU package power from powermetrics in Watts.
+ func ComputeCPUPower(sample time.Duration) *float64 {
++	if os.Getenv("SYSTEM_BRIDGE_POWER_SAMPLE") != "" {
++		return macmetrics.Power().CPU
++	}
+ 	s, ok := powermetricsOutput()
+ 	if !ok {
+ 		return nil
+@@ -118,6 +127,9 @@ func SampleDPC() DPCSample { return DPCSample{} }
+ // ReadCPUTemperature reads the CPU die temperature from the powermetrics
+ // SMC sampler.
+ func ReadCPUTemperature() *float64 {
++	if v := macmetrics.Temperature("eACC", "pACC"); v != nil {
++		return v
++	}
+ 	s, ok := powermetricsOutput()
+ 	if !ok {
+ 		return nil
+diff --git a/data/module/displays/displays_darwin.go b/data/module/displays/displays_darwin.go
+index 7f88c1d76e0b0664a0d9736601b7644c247f0dd1..80f4e3821fba29aea77705d663f3d6c70916d152 100644
+--- a/data/module/displays/displays_darwin.go
++++ b/data/module/displays/displays_darwin.go
+@@ -1,5 +1,6 @@
+ //go:build darwin
+ 
++// Modified for macOS hardware telemetry.
+ package displays
+ 
+ /*
+@@ -10,9 +11,9 @@ CGDirectDisplayID getMainDisplayID() {
+     return CGMainDisplayID();
+ }
+ 
+-int getActiveDisplays(CGDirectDisplayID *displays, int maxDisplays) {
+-    uint32_t count;
+-    CGGetActiveDisplayList(maxDisplays, displays, &count);
++int getOnlineDisplays(CGDirectDisplayID *displays, int maxDisplays) {
++    uint32_t count = 0;
++    if (CGGetOnlineDisplayList(maxDisplays, displays, &count) != kCGErrorSuccess || count > maxDisplays) return 0;
+     return count;
+ }
+ 
+@@ -36,6 +37,7 @@ int getDisplayY(CGDirectDisplayID display) {
+ 
+ double getDisplayRefreshRate(CGDirectDisplayID display) {
+     CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
++    if (!mode) return 0;
+     double refreshRate = CGDisplayModeGetRefreshRate(mode);
+     CGDisplayModeRelease(mode);
+     return refreshRate;
+@@ -49,6 +51,7 @@ import "C"
+ import (
+ 	"context"
+ 	"fmt"
++	"math"
+ 	"unsafe"
+ 
+ 	"log/slog"
+@@ -62,7 +65,7 @@ func GetDisplays(_ context.Context) ([]types.Display, error) {
+ 
+ 	// Allocate array for display IDs
+ 	cDisplays := make([]C.CGDirectDisplayID, maxDisplays)
+-	count := C.getActiveDisplays(&cDisplays[0], maxDisplays)
++	count := C.getOnlineDisplays(&cDisplays[0], maxDisplays)
+ 	if count < 1 {
+ 		return nil, fmt.Errorf("no displays found")
+ 	}
+@@ -87,7 +90,7 @@ func GetDisplays(_ context.Context) ([]types.Display, error) {
+ 			ResolutionVertical:   height,
+ 			X:                    &x,
+ 			Y:                    &y,
+-			RefreshRate:          &refreshRate,
++			RefreshRate:          knownRefreshRate(refreshRate),
+ 			IsPrimary:            &isPrimary,
+ 		}
+ 
+@@ -105,3 +108,10 @@ func GetDisplays(_ context.Context) ([]types.Display, error) {
+ 
+ 	return displays, nil
+ }
++
++func knownRefreshRate(rate float64) *float64 {
++	if rate > 0 && !math.IsInf(rate, 1) {
++		return &rate
++	}
++	return nil
++}
+diff --git a/data/module/displays/refresh_darwin_test.go b/data/module/displays/refresh_darwin_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..a857d8c61af2651a445568da5af2d8d4e5b00bde
+--- /dev/null
++++ b/data/module/displays/refresh_darwin_test.go
+@@ -0,0 +1,19 @@
++//go:build darwin && cgo
++
++package displays
++
++import (
++	"math"
++	"testing"
++)
++
++func TestOnlineRefreshRate(t *testing.T) {
++	for _, v := range []float64{0, -1, math.NaN(), math.Inf(1)} {
++		if knownRefreshRate(v) != nil {
++			t.Fatal("unknown rate")
++		}
++	}
++	if *knownRefreshRate(59.94) != 59.94 {
++		t.Fatal("valid rate")
++	}
++}
+diff --git a/data/module/gpus/gpus_darwin.go b/data/module/gpus/gpus_darwin.go
+index d2d84866c59140962d4be1abdfbf5b570acc15a3..8d6467c28bf395bc35b2c7275db8b938af48943b 100644
+--- a/data/module/gpus/gpus_darwin.go
++++ b/data/module/gpus/gpus_darwin.go
+@@ -1,13 +1,16 @@
+ //go:build darwin
+ 
++// Modified for macOS hardware telemetry.
+ package gpus
+ 
+ import (
+ 	"encoding/json"
+ 	"os/exec"
++	"strings"
+ 
+ 	"log/slog"
+ 
++	"github.com/timmo001/system-bridge/data/module/macmetrics"
+ 	"github.com/timmo001/system-bridge/types"
+ )
+ 
+@@ -41,13 +44,14 @@ func getGPUs() ([]types.GPU, error) {
+ 		gpuList = append(gpuList, types.GPU{
+ 			ID:   dataType.Name,
+ 			Name: dataType.SPPCIModel,
+-			// TODO: add speed metrics
+-			// TODO: add load metrics
+-			// TODO: add memory metrics
+-			// TODO: add power metrics
+-			// TODO: add temp metrics
+ 		})
+ 	}
+-
++	if len(gpuList) == 1 && strings.HasPrefix(gpuList[0].Name, "Apple M") {
++		p := macmetrics.Power()
++		gpu := &gpuList[0]
++		gpu.CoreClock, gpu.PowerUsage = p.Clock, p.GPU
++		gpu.CoreLoad, gpu.MemoryUsed = macmetrics.GPU()
++		gpu.Temperature = macmetrics.Temperature("GPU")
++	}
+ 	return gpuList, nil
+ }
+diff --git a/data/module/macmetrics/registry_darwin.go b/data/module/macmetrics/registry_darwin.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..393baaba002aa421aacd9637c846bbb8d7ba884f
+--- /dev/null
++++ b/data/module/macmetrics/registry_darwin.go
+@@ -0,0 +1,115 @@
++//go:build darwin && cgo
++
++package macmetrics
++
++/*
++#cgo LDFLAGS: -framework IOKit -framework CoreFoundation
++#include <IOKit/IOKitLib.h>
++#include <CoreFoundation/CoreFoundation.h>
++#include <math.h>
++
++static CFTypeRef property(const char *service, CFStringRef name) {
++    io_registry_entry_t node = service ?
++        IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(service)) :
++        IORegistryGetRootEntry(kIOMainPortDefault);
++    if (!node) return NULL;
++    CFTypeRef value = IORegistryEntryCreateCFProperty(node, name, kCFAllocatorDefault, 0);
++    IOObjectRelease(node);
++    return value;
++}
++
++static double numeric(CFTypeRef value, CFStringRef key) {
++    if (!value) return NAN;
++    if (key) {
++        if (CFGetTypeID(value) != CFDictionaryGetTypeID()) return NAN;
++        value = CFDictionaryGetValue(value, key);
++    }
++    double result;
++    if (!value || CFGetTypeID(value) != CFNumberGetTypeID() ||
++        !CFNumberGetValue(value,kCFNumberDoubleType,&result)) return NAN;
++    return result;
++}
++
++typedef struct { double voltage, amperage, load; } batterySample;
++static batterySample battery(void) {
++    CFTypeRef v = property("AppleSmartBattery", CFSTR("Voltage"));
++    CFTypeRef a = property("AppleSmartBattery", CFSTR("Amperage"));
++    CFTypeRef d = property("AppleSmartBattery", CFSTR("PowerTelemetryData"));
++    batterySample result = {numeric(v,NULL), numeric(a,NULL), numeric(d,CFSTR("SystemLoad"))};
++    if (v) CFRelease(v);
++    if (a) CFRelease(a);
++    if (d) CFRelease(d);
++    return result;
++}
++
++typedef struct { double usage, memory; } gpuSample;
++static gpuSample graphics(void) {
++    CFTypeRef d = property("IOAccelerator",CFSTR("PerformanceStatistics"));
++    gpuSample result = {numeric(d,CFSTR("Device Utilization %")),numeric(d,CFSTR("In use system memory"))};
++    if (d) CFRelease(d);
++    return result;
++}
++
++static int locked(void) {
++    CFTypeRef users = property(NULL, CFSTR("IOConsoleUsers"));
++    int result = -1;
++    if (!users) return result;
++    if (CFGetTypeID(users) == CFArrayGetTypeID()) {
++        for (CFIndex i = 0; i < CFArrayGetCount(users); i++) {
++            CFDictionaryRef d = CFArrayGetValueAtIndex(users,i);
++            if (!d || CFGetTypeID(d) != CFDictionaryGetTypeID()) continue;
++            if (CFDictionaryGetValue(d,CFSTR("kCGSSessionOnConsoleKey")) != kCFBooleanTrue) continue;
++            CFTypeRef flag = CFDictionaryGetValue(d,CFSTR("CGSSessionScreenIsLocked"));
++            if (flag && CFGetTypeID(flag) == CFBooleanGetTypeID()) result = CFBooleanGetValue(flag);
++            break;
++        }
++    }
++    CFRelease(users);
++    return result;
++}
++*/
++import "C"
++
++import "math"
++
++func valid(n, max float64) *float64 {
++	if n >= 0 && n <= max {
++		return &n
++	}
++	return nil
++}
++
++func electrical(mV, mA float64) (volts, watts *float64) {
++	if mV <= 0 {
++		return nil, nil
++	}
++	volts = valid(mV/1000, 60)
++	if volts != nil {
++		watts = valid(math.Abs(mA)*(*volts)/1000, 500)
++	}
++	return
++}
++
++func Battery() (volts, watts *float64) {
++	b := C.battery()
++	return electrical(float64(b.voltage), float64(b.amperage))
++}
++
++func SystemLoad() *float64 {
++	return valid(float64(C.battery().load)/1000, 500)
++}
++
++// GPU reports device utilisation and shared memory in use, in decimal MB.
++func GPU() (usage, mb *float64) {
++	g := C.graphics()
++	return valid(float64(g.usage), 100), valid(float64(g.memory)/1e6, 1e6)
++}
++
++func Locked() *bool {
++	n := C.locked()
++	if n < 0 {
++		return nil
++	}
++	v := n == 1
++	return &v
++}
+diff --git a/data/module/macmetrics/registry_other.go b/data/module/macmetrics/registry_other.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..401a7093a359040a7daca758e00ac58024577386
+--- /dev/null
++++ b/data/module/macmetrics/registry_other.go
+@@ -0,0 +1,7 @@
++//go:build !darwin || !cgo
++
++package macmetrics
++
++func SystemLoad() *float64      { return nil }
++func Locked() *bool             { return nil }
++func GPU() (*float64, *float64) { return nil, nil }
+diff --git a/data/module/macmetrics/sample_darwin.go b/data/module/macmetrics/sample_darwin.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..cfbd18081bd4f7125ba004d830ab81eec5fdcdb5
+--- /dev/null
++++ b/data/module/macmetrics/sample_darwin.go
+@@ -0,0 +1,62 @@
++//go:build darwin
++
++// Package macmetrics reads optional, local Apple Silicon telemetry.
++package macmetrics
++
++import (
++	"encoding/json"
++	"os"
++	"strings"
++	"time"
++
++	"github.com/shirou/gopsutil/v4/sensors"
++)
++
++type Sample struct {
++	Timestamp int64    `json:"timestamp"`
++	CPU       *float64 `json:"cpu_w"`
++	GPU       *float64 `json:"gpu_w"`
++	Clock     *float64 `json:"gpu_mhz"`
++}
++
++func decode(b []byte, now int64) Sample {
++	var s Sample
++	if json.Unmarshal(b, &s) != nil || s.Timestamp > now || s.Timestamp < now-45 ||
++		s.CPU == nil || s.GPU == nil || s.Clock == nil ||
++		*s.CPU < 0 || *s.CPU > 500 || *s.GPU < 0 || *s.GPU > 500 || *s.Clock < 0 || *s.Clock > 5000 {
++		return Sample{}
++	}
++	return s
++}
++
++// Power reads one atomic sample. Missing or expired samples remain unknown.
++func Power() Sample {
++	path := os.Getenv("SYSTEM_BRIDGE_POWER_SAMPLE")
++	if path == "" {
++		return Sample{}
++	}
++	b, err := os.ReadFile(path)
++	if err != nil || len(b) > 512 {
++		return Sample{}
++	}
++	return decode(b, time.Now().Unix())
++}
++
++func hottest(temps []sensors.TemperatureStat, prefixes ...string) *float64 {
++	var result *float64
++	for _, temp := range temps {
++		for _, p := range prefixes {
++			if strings.HasPrefix(temp.SensorKey, p+" MTR Temp Sensor") && temp.Temperature > 0 && temp.Temperature <= 125 && (result == nil || temp.Temperature > *result) {
++				v := temp.Temperature
++				result = &v
++			}
++		}
++	}
++	return result
++}
++
++// Temperature returns the hottest valid sensor in the specified clusters.
++func Temperature(prefixes ...string) *float64 {
++	temps, _ := sensors.SensorsTemperatures()
++	return hottest(temps, prefixes...)
++}
+diff --git a/data/module/macmetrics/sample_darwin_test.go b/data/module/macmetrics/sample_darwin_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..fbec95db480169e1dee68d164fa67734e29a080e
+--- /dev/null
++++ b/data/module/macmetrics/sample_darwin_test.go
+@@ -0,0 +1,46 @@
++//go:build darwin && cgo
++
++package macmetrics
++
++import (
++	"github.com/shirou/gopsutil/v4/sensors"
++	"math"
++	"testing"
++)
++
++func TestMacMetrics(t *testing.T) {
++	good := []byte(`{"timestamp":100,"cpu_w":0.25,"gpu_w":0,"gpu_mhz":0}`)
++	p := decode(good, 110)
++	if *p.CPU != 0.25 || *p.GPU != 0 || *p.Clock != 0 {
++		t.Fatal("power and idle GPU")
++	}
++	for _, n := range []int64{99, 146} {
++		if decode(good, n).CPU != nil {
++			t.Fatal("stale or future")
++		}
++	}
++	for _, s := range []string{"", `{"timestamp":100,"cpu_w":1}`, `{"timestamp":100,"cpu_w":-1,"gpu_w":0,"gpu_mhz":0}`} {
++		if decode([]byte(s), 100).CPU != nil {
++			t.Fatal("invalid sample")
++		}
++	}
++	v, w := electrical(12500, -200)
++	if *v != 12.5 || *w != 2.5 {
++		t.Fatal("volts and watts")
++	}
++	if _, w = electrical(12500, 0); w == nil || *w != 0 {
++		t.Fatal("idle battery")
++	}
++	if _, w = electrical(12500, math.NaN()); w != nil {
++		t.Fatal("unknown current")
++	}
++	temps := []sensors.TemperatureStat{
++		{SensorKey: "GPU MTR Temp Sensor0", Temperature: 72},
++		{SensorKey: "pACC MTR Temp Sensor0", Temperature: 42},
++		{SensorKey: "eACC MTR Temp Sensor2", Temperature: 39},
++		{SensorKey: "pACC MTR Temp Sensor2", Temperature: 999},
++	}
++	if *hottest(temps, "pACC", "eACC") != 42 || *hottest(temps, "GPU") != 72 || hottest(temps, "other") != nil {
++		t.Fatal("cluster temperature")
++	}
++}
+diff --git a/data/module/system.go b/data/module/system.go
+index 342db3568ee5003afe83da7315f6ee8a793034ea..3058d60abbde68e78750d3d78d5e839e02ad0894 100644
+--- a/data/module/system.go
++++ b/data/module/system.go
+@@ -1,3 +1,4 @@
++// Modified for macOS hardware telemetry.
+ package data_module
+ 
+ import (
+@@ -13,6 +14,7 @@ import (
+ 	"github.com/shirou/gopsutil/v4/host"
+ 	"github.com/shirou/gopsutil/v4/process"
+ 	"github.com/timmo001/system-bridge/data/module/battery"
++	"github.com/timmo001/system-bridge/data/module/macmetrics"
+ 	"github.com/timmo001/system-bridge/data/module/system"
+ 	"github.com/timmo001/system-bridge/types"
+ 	"github.com/timmo001/system-bridge/utils"
+@@ -184,6 +186,10 @@ func (sm SystemModule) Update(ctx context.Context) (any, error) {
+ 	systemData.RunMode = types.RunModeStandalone // Always set RunMode to standalone
+ 
+ 	systemData.IdleTime, systemData.Locked = system.GetIdleState()
++	if infoStat.OS == "darwin" {
++		systemData.Locked = macmetrics.Locked()
++		systemData.PowerUsage = macmetrics.SystemLoad()
++	}
+ 	systemData.PackageUpdateList = system.GetPackageUpdates()
+ 	if systemData.PackageUpdateList != nil {
+ 		count := len(*systemData.PackageUpdateList)
