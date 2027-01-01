@@ -1,0 +1,194 @@
+diff --git a/data/module/battery/battery.go b/data/module/battery/battery.go
+index 61a2b31de29ad4c5c1808d59ae1f5fec92598405..8c05c682e6ce1fd0c1577751f0d73a272a9e0b9d 100644
+--- a/data/module/battery/battery.go
++++ b/data/module/battery/battery.go
+@@ -1,3 +1,6 @@
++//go:build !darwin || !cgo
++
++// Modified to use a separate IOKit implementation on macOS with cgo.
+ package battery
+ 
+ import (
+diff --git a/data/module/battery/battery_darwin.go b/data/module/battery/battery_darwin.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..74d88b574a3fb03e8b217236d6e69ac796073426
+--- /dev/null
++++ b/data/module/battery/battery_darwin.go
+@@ -0,0 +1,118 @@
++//go:build darwin && cgo
++
++package battery
++
++/*
++#cgo LDFLAGS: -framework IOKit -framework CoreFoundation
++#include <CoreFoundation/CoreFoundation.h>
++#include <IOKit/ps/IOPowerSources.h>
++#include <IOKit/ps/IOPSKeys.h>
++
++typedef struct {
++    int present, ac, charging, charged, current, maximum, emptyMinutes, fullMinutes;
++} reading;
++
++static int flag(CFDictionaryRef d, CFStringRef key) {
++    CFTypeRef v = CFDictionaryGetValue(d, key);
++    if (!v || CFGetTypeID(v) != CFBooleanGetTypeID()) return -1;
++    return CFBooleanGetValue(v) ? 1 : 0;
++}
++
++static int number(CFDictionaryRef d, CFStringRef key) {
++    CFTypeRef v = CFDictionaryGetValue(d, key);
++    int n;
++    if (!v || CFGetTypeID(v) != CFNumberGetTypeID() ||
++        !CFNumberGetValue(v, kCFNumberIntType, &n) || n < 0) return -1;
++    return n;
++}
++
++static reading snapshot(void) {
++    reading r = {0};
++    CFTypeRef info = IOPSCopyPowerSourcesInfo();
++    if (!info) return r;
++    CFArrayRef list = IOPSCopyPowerSourcesList(info);
++    if (list) {
++        for (CFIndex i = 0; i < CFArrayGetCount(list); ++i) {
++            CFTypeRef source = CFArrayGetValueAtIndex(list, i);
++            if (!source) continue;
++            CFDictionaryRef d = IOPSGetPowerSourceDescription(info, source);
++            if (!d || flag(d, CFSTR(kIOPSIsPresentKey)) != 1) continue;
++            CFTypeRef type = CFDictionaryGetValue(d, CFSTR(kIOPSTypeKey));
++            if (!type || CFGetTypeID(type) != CFStringGetTypeID() ||
++                !CFEqual(type, CFSTR(kIOPSInternalBatteryType))) continue;
++            r.present = 1;
++            r.ac = -1;
++            CFTypeRef power = CFDictionaryGetValue(d, CFSTR(kIOPSPowerSourceStateKey));
++            if (power && CFGetTypeID(power) == CFStringGetTypeID()) {
++                if (CFEqual(power, CFSTR(kIOPSACPowerValue))) r.ac = 1;
++                if (CFEqual(power, CFSTR(kIOPSBatteryPowerValue))) r.ac = 0;
++            }
++            r.charging = flag(d, CFSTR(kIOPSIsChargingKey));
++            r.charged = flag(d, CFSTR(kIOPSIsChargedKey));
++            r.current = number(d, CFSTR(kIOPSCurrentCapacityKey));
++            r.maximum = number(d, CFSTR(kIOPSMaxCapacityKey));
++            r.emptyMinutes = number(d, CFSTR(kIOPSTimeToEmptyKey));
++            r.fullMinutes = number(d, CFSTR(kIOPSTimeToFullChargeKey));
++            break;
++        }
++        CFRelease(list);
++    }
++    CFRelease(info);
++    return r;
++}
++*/
++import "C"
++
++import "github.com/timmo001/system-bridge/types"
++
++type reading = C.reading
++
++// Gather reads the internal battery and its power source in a single snapshot.
++func Gather() types.BatteryData {
++	return batteryData(C.snapshot())
++}
++
++func batteryData(r reading) types.BatteryData {
++	data := types.BatteryData{Batteries: []types.BatteryInfo{}}
++	if r.present != 1 {
++		return data
++	}
++	if r.ac >= 0 {
++		ac := r.ac == 1
++		data.ACConnected = &ac
++	}
++	if r.maximum > 0 && r.current >= 0 && r.current <= r.maximum {
++		percentage := float64(r.current) * 100 / float64(r.maximum)
++		data.Percentage = &percentage
++	}
++	state := types.BatteryStateUnknown
++	minutes := -1
++	switch {
++	case r.charging == 1 && (r.charged == 1 || r.ac == 0):
++	// Conflicting flags during a power transition.
++	case r.charging == 1:
++		state = types.BatteryStateCharging
++		minutes = int(r.fullMinutes)
++	case r.ac == 0 && data.Percentage != nil:
++		state = types.BatteryStateDischarging
++		if r.current == 0 {
++			state = types.BatteryStateEmpty
++		}
++		minutes = int(r.emptyMinutes)
++	case r.ac == 1 && r.charged == 1:
++		state = types.BatteryStateFull
++	case r.ac == 1 && r.charging == 0:
++		state = types.BatteryStateNotCharging
++	}
++	if state != types.BatteryStateUnknown {
++		charging := state == types.BatteryStateCharging
++		data.IsCharging = &charging
++	}
++	if minutes >= 0 {
++		seconds := float64(minutes) * 60
++		data.TimeRemaining = &seconds
++	}
++	data.State = &state
++	data.Batteries = append(data.Batteries, types.BatteryInfo{Name: "BAT0", Scope: types.BatteryScopeSystem, State: state, Percentage: data.Percentage, TimeRemaining: data.TimeRemaining})
++	return data
++}
+diff --git a/data/module/battery/battery_darwin_test.go b/data/module/battery/battery_darwin_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f96bff6ac79c4a20542be6a68f6bd204d8d8096
+--- /dev/null
++++ b/data/module/battery/battery_darwin_test.go
+@@ -0,0 +1,41 @@
++//go:build darwin && cgo
++
++package battery
++
++import (
++	"testing"
++
++	"github.com/timmo001/system-bridge/types"
++)
++
++func TestInternalBattery(t *testing.T) {
++	if d := batteryData(reading{}); len(d.Batteries) != 0 || d.ACConnected != nil || d.Percentage != nil || d.IsCharging != nil || d.State != nil {
++		t.Fatal("absent battery")
++	}
++	for _, tc := range []struct {
++		r                reading
++		state            types.BatteryState
++		percent, seconds float64
++	}{
++		{reading{1, 1, 0, 1, 100, 100, 0, 0}, types.BatteryStateFull, 100, -1},
++		{reading{1, 1, 0, 0, 80, 100, 0, 0}, types.BatteryStateNotCharging, 80, -1},
++		{reading{1, 1, 1, 0, 20, 50, 0, 35}, types.BatteryStateCharging, 40, 2100},
++		{reading{1, 0, 0, 0, 42, 100, 125, 0}, types.BatteryStateDischarging, 42, 7500},
++		{reading{1, 0, 0, 0, 1, 100, 0, 0}, types.BatteryStateDischarging, 1, 0},
++		{reading{1, 0, 0, 0, 0, 100, -1, 0}, types.BatteryStateEmpty, 0, -1},
++		{reading{1, -1, -1, -1, -1, 0, -1, -1}, types.BatteryStateUnknown, -1, -1},
++		{reading{1, 0, 1, 0, 42, 100, 125, 35}, types.BatteryStateUnknown, 42, -1},
++		{reading{1, 1, 1, 1, 101, 100, 0, 0}, types.BatteryStateUnknown, -1, -1},
++	} {
++		d := batteryData(tc.r)
++		matches := func(p *float64, want float64) bool {
++			return p == nil && want < 0 || p != nil && *p == want && want >= 0
++		}
++		if d.State == nil || *d.State != tc.state || len(d.Batteries) != 1 || d.Batteries[0].State != tc.state ||
++			!matches(d.Percentage, tc.percent) || !matches(d.TimeRemaining, tc.seconds) ||
++			(d.ACConnected == nil) != (tc.r.ac < 0) || (d.ACConnected != nil && *d.ACConnected != (tc.r.ac == 1)) ||
++			(d.IsCharging == nil) != (tc.state == types.BatteryStateUnknown) || (d.IsCharging != nil && *d.IsCharging != (tc.state == types.BatteryStateCharging)) {
++			t.Errorf("unexpected result for %+v", tc.r)
++		}
++	}
++}
+diff --git a/data/module/battery/battery_other.go b/data/module/battery/battery_other.go
+index ce8c6b32a7ed0a5a7b5e954ba94a598c6e5b2292..4a35785a11048c861a8010bc2a4eb5de6f1ad55e 100644
+--- a/data/module/battery/battery_other.go
++++ b/data/module/battery/battery_other.go
+@@ -1,4 +1,6 @@
+-//go:build !linux
++//go:build !linux && (!darwin || !cgo)
++
++// Modified to exclude macOS builds that use IOKit.
+ 
+ package battery
+ 
